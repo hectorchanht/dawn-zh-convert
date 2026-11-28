@@ -38,6 +38,8 @@ export {
 	convertHtml,
 	convertJsonText,
 	convertDocx,
+	convertXlsx,
+	convertPptx,
 	convertEpub
 } from './file.js';
 export type { FileConvertOptions, ZhFileFormat } from './file.js';

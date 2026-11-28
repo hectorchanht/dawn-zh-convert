@@ -29,6 +29,10 @@
 //                                               detected indent are preserved
 //   documents  docx                           → <w:t> text in document/header/footer/
 //                                               footnote/endnote/comment parts
+//              xlsx                           → <t> text in sharedStrings + worksheet
+//                                               inline strings (+ docProps text)
+//              pptx                           → <a:t> text in slides/notes/layouts/
+//                                               masters (+ docProps text)
 //   ebooks     epub                           → XHTML text nodes + OPF/NCX text;
 //                                               mimetype stays first + stored
 // PDF is deliberately NOT supported: faithful PDF text rewrite is a native-
@@ -64,6 +68,8 @@ export type ZhFileFormat =
 	| 'html'
 	| 'json'
 	| 'docx'
+	| 'xlsx'
+	| 'pptx'
 	| 'epub';
 
 /** Every format this module converts — the checklist for callers building UIs. */
@@ -79,6 +85,8 @@ export const SUPPORTED_FILE_FORMATS: readonly ZhFileFormat[] = [
 	'html',
 	'json',
 	'docx',
+	'xlsx',
+	'pptx',
 	'epub'
 ];
 
@@ -98,6 +106,8 @@ const FORMAT_BY_EXT: Readonly<Record<string, ZhFileFormat>> = {
 	xhtml: 'html',
 	json: 'json',
 	docx: 'docx',
+	xlsx: 'xlsx',
+	pptx: 'pptx',
 	epub: 'epub'
 };
 
@@ -391,24 +401,117 @@ function escapeXml(s: string): string {
 const DOCX_TEXT_PART = /^word\/(document|header\d+|footer\d+|footnotes|endnotes|comments)\.xml$/;
 const WT_RE = /(<w:t(?:\s[^>]*)?>)([\s\S]*?)(<\/w:t>)/g;
 
+/** Convert every text run matched by `re` inside one OOXML part. */
+async function convertRunsPart(
+	xml: string,
+	re: RegExp,
+	target: ZhScript,
+	opts?: FileConvertOptions
+): Promise<string> {
+	const matches = [...xml.matchAll(re)];
+	if (matches.length === 0) return xml;
+	const converted = await Promise.all(
+		matches.map((m) => convertText(unescapeXml(m[2] ?? ''), target, opts))
+	);
+	let idx = 0;
+	return xml.replace(re, () => {
+		const m = matches[idx];
+		const inner = converted[idx] ?? '';
+		idx++;
+		return `${m?.[1] ?? ''}${escapeXml(inner)}${m?.[3] ?? ''}`;
+	});
+}
+
 /** Convert every <w:t> run's text inside one DOCX XML part. */
 async function convertDocxPart(
 	xml: string,
 	target: ZhScript,
 	opts?: FileConvertOptions
 ): Promise<string> {
-	const matches = [...xml.matchAll(WT_RE)];
-	if (matches.length === 0) return xml;
-	const converted = await Promise.all(
-		matches.map((m) => convertText(unescapeXml(m[2] ?? ''), target, opts))
-	);
-	let idx = 0;
-	return xml.replace(WT_RE, () => {
-		const m = matches[idx];
-		const inner = converted[idx] ?? '';
-		idx++;
-		return `${m?.[1] ?? ''}${escapeXml(inner)}${m?.[3] ?? ''}`;
-	});
+	return convertRunsPart(xml, WT_RE, target, opts);
+}
+
+/**
+ * Shared OOXML driver: unzip, convert the text runs of every part the
+ * caller's pattern claims, convert docProps/core.xml (document title /
+ * creator metadata) as XML text, rezip only when something changed.
+ * Every other part is byte-identical. Corrupt input is returned unchanged.
+ */
+async function convertOoxml(
+	data: Uint8Array,
+	runPart: RegExp,
+	runRe: RegExp,
+	target: ZhScript,
+	opts?: FileConvertOptions
+): Promise<Uint8Array> {
+	try {
+		const { unzipSync, zipSync } = await import('fflate');
+		const entries = unzipSync(data);
+		const dec = new TextDecoder();
+		const enc = new TextEncoder();
+		let changed = false;
+		for (const name of Object.keys(entries)) {
+			const part = entries[name];
+			if (!part) continue;
+			let converted: string | null = null;
+			if (runPart.test(name)) {
+				converted = await convertRunsPart(dec.decode(part), runRe, target, opts);
+			} else if (name === 'docProps/core.xml') {
+				converted = await convertXmlText(dec.decode(part), target, opts);
+			}
+			if (converted !== null && converted !== dec.decode(part)) {
+				entries[name] = enc.encode(converted);
+				changed = true;
+			}
+		}
+		if (!changed) return data;
+		return zipSync(entries);
+	} catch {
+		return data;
+	}
+}
+
+// XLSX text lives in <t> runs: the shared-strings table (every cell's text)
+// and inline strings inside worksheet parts. Numbers, formulas and styles
+// are not <t> runs and pass through untouched.
+const XLSX_RUN_PART = /^xl\/(sharedStrings\.xml|worksheets\/sheet\d+\.xml)$/;
+const T_RE = /(<t(?:\s[^>]*)?>)([\s\S]*?)(<\/t>)/g;
+
+/**
+ * Convert an XLSX file's text to `target`, preserving the package: only
+ * the <t> runs in sharedStrings + worksheet inline strings (and the
+ * docProps title/creator metadata) change; formulas, numbers, styles and
+ * every other part are byte-identical. Text split across rich-text runs
+ * converts per run (the standard OOXML caveat). Corrupt input is returned
+ * unchanged. Never throws.
+ */
+export async function convertXlsx(
+	data: Uint8Array,
+	target: ZhScript,
+	opts?: FileConvertOptions
+): Promise<Uint8Array> {
+	return convertOoxml(data, XLSX_RUN_PART, T_RE, target, opts);
+}
+
+// PPTX text lives in <a:t> runs inside slides, notes slides, layouts and
+// masters. Shapes, media, animations and timings are not <a:t> runs and
+// pass through untouched.
+const PPTX_RUN_PART = /^ppt\/(slides|notesSlides|slideLayouts|slideMasters)\/[^/]+\.xml$/;
+const AT_RE = /(<a:t(?:\s[^>]*)?>)([\s\S]*?)(<\/a:t>)/g;
+
+/**
+ * Convert a PPTX file's text to `target`, preserving the package: only
+ * the <a:t> runs in slide/notes/layout/master parts (and the docProps
+ * title/creator metadata) change; everything else is byte-identical.
+ * Text split across runs converts per run (the standard OOXML caveat).
+ * Corrupt input is returned unchanged. Never throws.
+ */
+export async function convertPptx(
+	data: Uint8Array,
+	target: ZhScript,
+	opts?: FileConvertOptions
+): Promise<Uint8Array> {
+	return convertOoxml(data, PPTX_RUN_PART, AT_RE, target, opts);
 }
 
 /**
@@ -498,10 +601,10 @@ export async function convertEpub(
 /**
  * Convert a whole FILE to `target`, dispatching on the filename's extension
  * (see SUPPORTED_FILE_FORMATS). Text formats accept a string or UTF-8 bytes
- * and return the same kind they were given; docx/epub take bytes and return
- * bytes. Unsupported formats and any failure return the input unchanged —
- * gate on `fileFormatOf` first if you need to tell the user "not supported".
- * Never throws.
+ * and return the same kind they were given; docx/xlsx/pptx/epub take bytes
+ * and return bytes. Unsupported formats and any failure return the input
+ * unchanged — gate on `fileFormatOf` first if you need to tell the user
+ * "not supported". Never throws.
  */
 export async function convertFile(
 	data: string | Uint8Array,
@@ -512,8 +615,11 @@ export async function convertFile(
 	const format = fileFormatOf(filename);
 	if (!format) return data;
 	try {
-		if (format === 'docx') {
-			return typeof data === 'string' ? data : await convertDocx(data, target, opts);
+		if (format === 'docx' || format === 'xlsx' || format === 'pptx') {
+			if (typeof data === 'string') return data;
+			if (format === 'docx') return await convertDocx(data, target, opts);
+			if (format === 'xlsx') return await convertXlsx(data, target, opts);
+			return await convertPptx(data, target, opts);
 		}
 		if (format === 'epub') {
 			return typeof data === 'string' ? data : await convertEpub(data, target, opts);

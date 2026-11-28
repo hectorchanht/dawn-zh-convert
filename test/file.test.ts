@@ -34,7 +34,7 @@ describe('fileFormatOf', () => {
 	});
 
 	it('SUPPORTED_FILE_FORMATS covers every mapped format', () => {
-		for (const ext of ['txt', 'md', 'csv', 'lrc', 'srt', 'vtt', 'ass', 'ssa', 'html', 'json', 'docx', 'epub']) {
+		for (const ext of ['txt', 'md', 'csv', 'lrc', 'srt', 'vtt', 'ass', 'ssa', 'html', 'json', 'docx', 'xlsx', 'pptx', 'epub']) {
 			expect(SUPPORTED_FILE_FORMATS).toContain(ext);
 			expect(fileFormatOf(`x.${ext}`)).not.toBeNull();
 		}
@@ -195,6 +195,102 @@ describe('convertDocx', () => {
 		expect(out).toBeInstanceOf(Uint8Array);
 		const doc = new TextDecoder().decode(unzipSync(out as Uint8Array)['word/document.xml']);
 		expect(doc).toContain('簡體');
+	});
+});
+
+function buildXlsx(): Uint8Array {
+	const enc = new TextEncoder();
+	return zipSync({
+		'[Content_Types].xml': enc.encode('<?xml version="1.0"?><Types/>'),
+		'xl/sharedStrings.xml': enc.encode(
+			'<?xml version="1.0"?><sst><si><t>简体中文</t></si><si><t>头发</t></si></sst>'
+		),
+		'xl/worksheets/sheet1.xml': enc.encode(
+			'<?xml version="1.0"?><worksheet><sheetData>' +
+				'<row><c r="A1" t="s"><v>0</v></c><c r="B1"><v>42</v></c>' +
+				'<c r="C1" t="inlineStr"><is><t>软件</t></is></c></row>' +
+				'</sheetData></worksheet>'
+		),
+		'docProps/core.xml': enc.encode(
+			'<?xml version="1.0"?><cp:coreProperties><dc:title>简体报表</dc:title></cp:coreProperties>'
+		),
+		// Not a text part: Han bytes must survive untouched.
+		'xl/styles.xml': enc.encode('<styleSheet><font><name val="简体"/></font></styleSheet>')
+	});
+}
+
+describe('convertXlsx', () => {
+	it('converts shared strings + inline strings + docProps, leaves the rest untouched', async () => {
+		const out = await convertFile(buildXlsx(), 'report.xlsx', 'zh-Hant');
+		expect(out).toBeInstanceOf(Uint8Array);
+		const entries = unzipSync(out as Uint8Array);
+		const dec = new TextDecoder();
+		expect(dec.decode(entries['xl/sharedStrings.xml'])).toContain('<t>簡體中文</t>');
+		expect(dec.decode(entries['xl/sharedStrings.xml'])).toContain('<t>頭髮</t>');
+		const sheet = dec.decode(entries['xl/worksheets/sheet1.xml']);
+		expect(sheet).toContain('<t>軟體</t>');
+		expect(sheet).toContain('<v>42</v>'); // numbers untouched
+		expect(sheet).toContain('<v>0</v>'); // shared-string index untouched
+		expect(dec.decode(entries['docProps/core.xml'])).toContain('簡體報表');
+		expect(dec.decode(entries['xl/styles.xml'])).toContain('简体'); // byte-identical part
+	});
+
+	it('round-trips xlsx back to Simplified', async () => {
+		const trad = (await convertFile(buildXlsx(), 'r.xlsx', 'zh-Hant')) as Uint8Array;
+		const back = (await convertFile(trad, 'r.xlsx', 'zh-Hans')) as Uint8Array;
+		const ss = new TextDecoder().decode(unzipSync(back)['xl/sharedStrings.xml']);
+		expect(ss).toContain('<t>简体中文</t>');
+	});
+
+	it('returns corrupt xlsx input unchanged (never throws)', async () => {
+		const junk = new Uint8Array([7, 7, 7]);
+		expect(await convertFile(junk, 'x.xlsx', 'zh-Hant')).toBe(junk);
+	});
+});
+
+function buildPptx(): Uint8Array {
+	const enc = new TextEncoder();
+	return zipSync({
+		'[Content_Types].xml': enc.encode('<?xml version="1.0"?><Types/>'),
+		'ppt/slides/slide1.xml': enc.encode(
+			'<?xml version="1.0"?><p:sld><p:cSld><p:spTree><p:sp><p:txBody>' +
+				'<a:p><a:r><a:t>简体演示</a:t></a:r></a:p>' +
+				'<a:p><a:r><a:t>头发</a:t></a:r></a:p>' +
+				'</p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+		),
+		'ppt/notesSlides/notesSlide1.xml': enc.encode(
+			'<?xml version="1.0"?><p:notes><p:cSld><p:spTree><p:sp><p:txBody>' +
+				'<a:p><a:r><a:t>备注软件</a:t></a:r></a:p>' +
+				'</p:txBody></p:sp></p:spTree></p:cSld></p:notes>'
+		),
+		// Not a text part: Han bytes must survive untouched.
+		'ppt/theme/theme1.xml': enc.encode('<a:theme name="简体主题"/>')
+	});
+}
+
+describe('convertPptx', () => {
+	it('converts <a:t> runs in slides + notes, leaves non-text parts untouched', async () => {
+		const out = await convertFile(buildPptx(), 'deck.pptx', 'zh-Hant');
+		expect(out).toBeInstanceOf(Uint8Array);
+		const entries = unzipSync(out as Uint8Array);
+		const dec = new TextDecoder();
+		const slide = dec.decode(entries['ppt/slides/slide1.xml']);
+		expect(slide).toContain('<a:t>簡體演示</a:t>');
+		expect(slide).toContain('<a:t>頭髮</a:t>');
+		expect(dec.decode(entries['ppt/notesSlides/notesSlide1.xml'])).toContain('<a:t>備註軟體</a:t>');
+		expect(dec.decode(entries['ppt/theme/theme1.xml'])).toContain('简体主题');
+	});
+
+	it('round-trips pptx back to Simplified', async () => {
+		const trad = (await convertFile(buildPptx(), 'd.pptx', 'zh-Hant')) as Uint8Array;
+		const back = (await convertFile(trad, 'd.pptx', 'zh-Hans')) as Uint8Array;
+		const slide = new TextDecoder().decode(unzipSync(back)['ppt/slides/slide1.xml']);
+		expect(slide).toContain('<a:t>简体演示</a:t>');
+	});
+
+	it('returns corrupt pptx input unchanged (never throws)', async () => {
+		const junk = new Uint8Array([3, 3]);
+		expect(await convertFile(junk, 'x.pptx', 'zh-Hant')).toBe(junk);
 	});
 });
 
