@@ -1,10 +1,11 @@
 {
   "dependencies": {
+    "fflate": "^0.8.3",
     "opencc-js": "^1.4.2",
     "tongwen-core": "4.1.1",
     "tongwen-dict": "1.0.2"
   },
-  "description": "Chinese script conversion for Dawn Studio apps: Simplified <-> Traditional (phrase-aware, idempotent), lazy-loaded, never-throw. Engines: tongwen-core + tongwen-dict (MIT, default) and OpenCC via opencc-js (opt-in, config-based: s2t/s2tw/s2hk/s2twp/t2s/…).",
+  "description": "Chinese script conversion for Dawn Studio apps: Simplified <-> Traditional (phrase-aware, idempotent), lazy-loaded, never-throw — strings, lines and whole FILES (txt/md/subtitles/html/json/docx/epub, format preserved). Engines: tongwen-core + tongwen-dict (MIT, default) and OpenCC via opencc-js (opt-in, config-based: s2t/s2tw/s2hk/s2twp/t2s/…).",
   "devDependencies": {
     "@types/node": "^26.6.5",
     "typescript": "^5.6.0",
@@ -23,6 +24,8 @@
   "keywords": [
     "chinese",
     "dawn-studio",
+    "docx",
+    "epub",
     "opencc",
     "s2hk",
     "s2t",
@@ -52,5 +55,5 @@
   },
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "0.5.2"
+  "version": "0.6.0"
 }

@@ -74,6 +74,29 @@ const text = s2tConvertLineSync(name) ?? name;
 | `warmConfig(config)` | **OpenCC path.** Await a config's lazy build. Never rejects. |
 | `isConfigWarm(config)` | **OpenCC path.** Whether a config's sync handle is ready. |
 | `OPENCC_CONFIGS` / `openccConfig(name)` | **OpenCC path.** The preset config table / lookup (unknown names fall back to `s2t`). |
+| `convertFile(data, filename, target, opts?)` | **File path (0.6.0+).** Whole-file conversion dispatched by extension — see below. Same kind out as in (string/bytes). Unsupported/corrupt → input unchanged. |
+| `convertPlainText(text, target, opts?)` | **File path.** Whole plain-text document (txt/md/csv/lrc), line-wise. |
+| `convertSubtitleText(text, format, target, opts?)` | **File path.** Subtitle content (srt/vtt/ass/ssa); ASS `{...}` override blocks protected. |
+| `convertHtml(html, target, opts?)` | **File path.** HTML text nodes only — tags, attributes, comments, `<script>`/`<style>` verbatim. |
+| `convertJsonText(json, target, opts?)` | **File path.** JSON string values (keys opt-in via `convertJsonKeys`); order + detected indent preserved. |
+| `convertDocx(bytes, target, opts?)` | **File path.** DOCX `<w:t>` text in document/header/footer/note parts; rest byte-identical. |
+| `convertEpub(bytes, target, opts?)` | **File path.** EPUB XHTML text + OPF/NCX metadata; `mimetype` stays first + stored. |
+| `fileFormatOf(filename)` / `SUPPORTED_FILE_FORMATS` | **File path.** Extension → format lookup (null when unsupported) / the supported-format list. |
+
+## File-level conversion (0.6.0+) — files in, files out
+
+The line API made every consumer hand-roll file plumbing (the zhconvert SaaS grew a private jszip + iconv-lite stack just for uploads). Since 0.6.0 the library takes whole files — the universality pattern of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee) (MIT; a 263-format offline file converter), implemented with JS-native plumbing because Filee itself is a .NET desktop app and this package runs in browsers, on the edge and in Node. The conversion **engine is unchanged** — files are converted through `s2tConvertLines`/`t2sConvertLines`, so phrase quality, idempotency, protected words, the Japanese guard and never-throw all carry over.
+
+```ts
+import { convertFile, fileFormatOf } from '@dawn-studio/zh-convert';
+
+if (fileFormatOf(file.name)) {
+  const out = await convertFile(await file.text(), file.name, 'zh-Hant'); // string formats
+  const outBytes = await convertFile(new Uint8Array(await file.arrayBuffer()), 'book.epub', 'zh-Hans');
+}
+```
+
+Supported: `txt md csv lrc` (line-wise) · `srt vtt ass ssa` (subtitle text; ASS override blocks protected) · `html htm xhtml` (text nodes only) · `json` (string values; keys with `convertJsonKeys: true`) · `docx` (`<w:t>` runs) · `epub` (XHTML + OPF/NCX). **PDF is deliberately unsupported** — faithful PDF text rewrite needs a native engine (Filee delegates it to PDFium-class engines); there is no honest pure-JS equivalent, so `fileFormatOf('x.pdf')` is `null` and `convertFile` returns PDFs unchanged. Known ceilings: DOCX text split across runs converts per run (a phrase spanning a run boundary converts per-char); HTML entity-encoded Han (`&#x6F22;`) is ASCII and is not decoded; JSON re-serialisation normalises number spellings. Zip plumbing is [`fflate`](https://www.npmjs.com/package/fflate) (MIT, zero-dependency), dynamically imported — string-only callers never download it.
 
 ## OpenCC engine (0.5.0+) — config-based conversion
 

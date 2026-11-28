@@ -26,3 +26,18 @@ export {
 	isConfigWarm
 } from './opencc.js';
 export type { OpenCCConfig, OpenCCConfigName, OpenCCLocale } from './opencc.js';
+// File-level conversion (0.6.0+): whole files in, converted files out, format
+// preserved (txt/md/subtitles/html/json/docx/epub). The engine is the line
+// API above — this layer is format plumbing only. See ./file.ts.
+export {
+	SUPPORTED_FILE_FORMATS,
+	fileFormatOf,
+	convertFile,
+	convertPlainText,
+	convertSubtitleText,
+	convertHtml,
+	convertJsonText,
+	convertDocx,
+	convertEpub
+} from './file.js';
+export type { FileConvertOptions, ZhFileFormat } from './file.js';
