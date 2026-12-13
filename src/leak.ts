@@ -65,25 +65,37 @@ type CharTable = Map<string, string>;
 let tablesPromise: Promise<Record<ZhScript, CharTable>> | null = null;
 let syncTables: Record<ZhScript, CharTable> | null = null;
 
-function parseOpenCCDict(raw: string): Map<string, string> {
-	// opencc-js dict format: "k v|k v|…" (first candidate only).
+/** True for a character in the CJK Unified Ideographs basic block
+ *  (U+4E00–U+9FFF) — the characters real text is written in. */
+function isBasicHan(c: string): boolean {
+	const cp = c.codePointAt(0) ?? 0;
+	return c.length === 1 && cp >= 0x4e00 && cp <= 0x9fff;
+}
+
+/**
+ * Parse an opencc-js character dict ("k v|k v|…", first candidate only) into
+ * the map the lint and the converter's residual pass share: only entries whose
+ * target is a basic-block character (嗰 → 𠮶 is not a real-world correction),
+ * minus `shared` (characters normal in the target script).
+ */
+export function parseOpenCCCharDict(raw: string, shared = ''): Map<string, string> {
 	const m = new Map<string, string>();
 	for (const entry of raw.split('|')) {
 		const sp = entry.indexOf(' ');
 		if (sp <= 0) continue;
 		const k = entry.slice(0, sp);
 		const v = entry.slice(sp + 1).split(' ')[0] ?? '';
-		if (v && v !== k) m.set(k, v);
+		if (v && v !== k && isBasicHan(v)) m.set(k, v);
 	}
+	for (const c of shared) m.delete(c);
 	return m;
 }
 
 function buildTables(st: string, ts: string): Record<ZhScript, CharTable> {
-	const leakHant = parseOpenCCDict(st);
-	for (const c of SHARED_HANZI['zh-Hant']) leakHant.delete(c);
-	const leakHans = parseOpenCCDict(ts);
-	for (const c of SHARED_HANZI['zh-Hans']) leakHans.delete(c);
-	return { 'zh-Hant': leakHant, 'zh-Hans': leakHans };
+	return {
+		'zh-Hant': parseOpenCCCharDict(st, SHARED_HANZI['zh-Hant']),
+		'zh-Hans': parseOpenCCCharDict(ts, SHARED_HANZI['zh-Hans'])
+	};
 }
 
 /** Load the character tables (lazy, memoized; ~150 KB, never in the initial

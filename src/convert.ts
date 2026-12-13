@@ -222,16 +222,32 @@ let t2sPromise: Promise<ConvertLine> | null = null;
 
 // Deep-import the walker-free `converter` + `dictionary` SUBMODULES (see module header).
 async function buildT2sConvertLine(): Promise<ConvertLine> {
-	const [{ createConverterMap, LangType }, charMod, phraseMod] = await Promise.all([
+	const [{ createConverterMap, LangType }, charMod, phraseMod, tsMod, leakMod] = await Promise.all([
 		loadEngine(),
 		import('tongwen-dict/dist/t2s-char.min.json', { with: { type: 'json' } }),
-		import('tongwen-dict/dist/t2s-phrase.min.json', { with: { type: 'json' } })
+		import('tongwen-dict/dist/t2s-phrase.min.json', { with: { type: 'json' } }),
+		// Residual pass (0.8.0): OpenCC's TSCharacters (~29 KB) catches the
+		// Traditional variants tongwen's t2s char table lacks (牀 → 床, 峯 → 峰,
+		// 奬 → 奖 …) — found by the script-leak lint on a live zh-Hans page.
+		import('opencc-js/dict/TSCharacters'),
+		import('./leak.js')
 	]);
 	const converter = createConverterMap({
 		s2t: [],
 		t2s: [charMod.default, phraseMod.default]
 	});
-	return (line: string) => converter.phrase(LangType.t2s, line);
+	const residual = leakMod.parseOpenCCCharDict(tsMod.default, leakMod.SHARED_HANZI['zh-Hans']);
+	return (line: string) => {
+		const out = converter.phrase(LangType.t2s, line);
+		let fixed = '';
+		let changed = false;
+		for (const ch of out) {
+			const r = residual.get(ch);
+			if (r) changed = true;
+			fixed += r ?? ch;
+		}
+		return changed ? fixed : out;
+	};
 }
 
 // The t2s twin of `convertLineSync` — a SYNCHRONOUS handle published once the lazy t2s

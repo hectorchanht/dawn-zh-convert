@@ -82,3 +82,28 @@ describe('findScriptLeaks — scope', () => {
 		expect(findScriptLeaksSync('盘', 'zh-Hant')?.map((l) => l.char)).toEqual(['盘']);
 	});
 });
+
+describe('residual t2s pass (0.8.1) — leaks the lint found on a live zh-Hans page', () => {
+	it('牀 → 床 and other variants tongwen t2s missed', async () => {
+		await warmScript('zh-Hans');
+		expect(lockScriptSync('皇帝的牀只有一米多寬', 'zh-Hans')).toBe('皇帝的床只有一米多宽');
+		expect(lockScriptSync('起牀、峯巒、獎狀', 'zh-Hans')).toBe('起床、峰峦、奖状');
+	});
+
+	it('Cantonese 嗰 stays (its OpenCC target 𠮶 is not a basic-block char) and is not a leak', async () => {
+		await warmScript('zh-Hans');
+		expect(lockScriptSync('嗰度', 'zh-Hans')).toBe('嗰度');
+		expect(await findScriptLeaks('嗰度', 'zh-Hans')).toEqual([]);
+	});
+
+	it('SHARED zh-Hans chars survive t2s (乾坤, 夥)', async () => {
+		await warmScript('zh-Hans');
+		expect(lockScriptSync('乾坤', 'zh-Hans')).toBe('乾坤');
+	});
+
+	it('zh-Hans lock output is leak-free on a mixed paragraph', async () => {
+		await warmScript('zh-Hans');
+		const t = '知命 · 八字紫微合參 · 文化與自我反思工具，非宿命預測。皇帝的牀，峯頂。';
+		expect(await findScriptLeaks(lockScriptSync(t, 'zh-Hans'), 'zh-Hans')).toEqual([]);
+	});
+});

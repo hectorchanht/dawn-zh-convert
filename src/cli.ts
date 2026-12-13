@@ -34,6 +34,22 @@ function decodeEntities(s: string): string {
 	});
 }
 
+const OTHER_LANG: Record<ZhScript, RegExp> = {
+	'zh-Hant': /^zh-(hans|cn|sg|my)\b/i,
+	'zh-Hans': /^zh-(hant|hk|tw|mo)\b/i
+};
+
+/**
+ * Endonym rule: an element whose `lang` names the OTHER script is exempt —
+ * a language picker writes 简 in a 繁 page on purpose, and marks it
+ * `lang="zh-Hans"`. Drops those elements (innermost, non-nested match).
+ */
+export function dropOtherScriptElements(html: string, script: ZhScript): string {
+	return html.replace(/<([a-z][\w-]*)\b([^>]*\slang="([^"]+)"[^>]*)>([\s\S]*?)<\/\1>/gi, (m, _t, _a, lang: string) =>
+		OTHER_LANG[script].test(lang) ? ' ' : m
+	);
+}
+
 /** Visible text of an HTML document, one block per line. */
 export function htmlToText(html: string): string {
 	const attrs: string[] = [];
@@ -98,7 +114,8 @@ export async function main(argv: string[]): Promise<number> {
 				console.log(`skip  ${src}  (no zh-Hant/zh-Hans in <html lang>; pass --script)`);
 				continue;
 			}
-			const leaks = await findScriptLeaks(html ? htmlToText(body) : body, target);
+			const text = html ? htmlToText(dropOtherScriptElements(body.replace(/^[\s\S]*?<html\b[^>]*>/i, ''), target)) : body;
+			const leaks = await findScriptLeaks(text, target);
 			if (leaks.length) {
 				bad++;
 				console.log(`LEAK  ${src}  [${target}] ${leaks.length} char(s)\n${formatScriptLeaks(leaks).replace(/^/gm, '  ')}`);

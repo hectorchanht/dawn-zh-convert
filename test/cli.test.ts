@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { htmlToText, scriptOfHtml, main } from '../src/cli.js';
+import { htmlToText, scriptOfHtml, dropOtherScriptElements, main } from '../src/cli.js';
 
 const fx = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
@@ -54,5 +54,12 @@ describe('zh-leak-lint CLI', () => {
 		expect(out()).toContain('FAIL');
 		expect(await main([])).toBe(2);
 		expect(await main(['--script', 'zh-XX', fx('zht-clean.html')])).toBe(2);
+	});
+
+	it('endonym rule: an element lang-marked with the other script is exempt', async () => {
+		expect(await main([fx('zht-endonym.html')])).toBe(0);
+		expect(dropOtherScriptElements('<b lang="zh-Hans">简</b><b lang="zh-Hant">繁</b>', 'zh-Hant')).toBe(' <b lang="zh-Hant">繁</b>');
+		// unmarked 简 still leaks
+		expect(await main(['--script', 'zh-Hant', fx('zht-seeded.html')])).toBe(1);
 	});
 });

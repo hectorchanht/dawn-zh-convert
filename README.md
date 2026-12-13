@@ -164,6 +164,8 @@ Exit 0 = clean, 1 = any leak or any unreadable input, 2 = usage. A page whose `<
 
 - **Character level.** A leak is a character OpenCC's `STCharacters` (`TSCharacters` for zh-Hans) maps to a different form, minus `SHARED_HANZI` — characters that are normal in both scripts (里 公里, 台 台灣, 占 占卜, 凶 吉凶, 乾 乾坤). Kana/hangul lines are skipped (国 in Japanese is not a leak).
 - **Not never-throw.** It is a test tool: `findScriptLeaks` rejects if its tables cannot load — a gate must not pass blind.
+- **Endonym rule.** Text inside an element whose `lang` names the other script is exempt (a language picker's `<button lang="zh-Hans">简</button>` on a 繁 page). Mark endonyms with `lang`; nothing else is exempt.
+- **Residual t2s pass (0.8.1).** The default t2s converter now finishes with OpenCC's `TSCharacters` for variants tongwen's table lacks (牀 → 床, 峯 → 峰); targets outside the CJK basic block are never applied (Cantonese 嗰 stays).
 - **Fix route.** A false positive or a missed leak is fixed in this package (`SHARED_HANZI` or the converter corpus, with a test) — never a per-app table or a third-party converter.
 
 ## ConvertOptions — every knob, your call
