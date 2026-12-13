@@ -28,9 +28,9 @@
 // The DEFAULT engine everywhere else in this package remains tongwen —
 // nothing about the pre-0.5.0 API changes behaviour.
 
-import { detectLang } from './detect.js';
-import { PROTECTED_WORDS, protectWords, normalizeZhanS2t, normalizeZheT2s } from './protect.js';
-import type { ConvertOptions } from './convert.js';
+import { protectWords } from './protect.js';
+import { postProcess, resolveGuard, resolveProtectedWords } from './options.js';
+import type { ConvertOptions } from './options.js';
 
 /** Locales an OpenCC config converts between. `cn` = Simplified (Mainland),
  *  `t` = Traditional (OpenCC standard), `tw`/`twp` = Traditional (Taiwan,
@@ -164,13 +164,6 @@ export function isConfigWarm(config: OpenCCConfigName): boolean {
 
 // --- conversion pipeline ------------------------------------------------------
 
-/** The default guard — identical semantics to convert.ts's isChineseLine
- *  (re-derived from detectLang here to keep the module graph acyclic). */
-function defaultGuard(text: string): boolean {
-	const lang = detectLang(text);
-	return lang === 'zh-Hant' || lang === 'zh-Hans';
-}
-
 /** protect → raw-convert → restore → (Traditional target: 占 normalization).
  *  The raw converter returning null (cold/fault) propagates as null. */
 function pipeline(
@@ -179,11 +172,7 @@ function pipeline(
 	config: OpenCCConfigName,
 	opts?: ConvertOptions
 ): string | null {
-	const words =
-		(opts?.protectedWords?.length ?? 0) > 0
-			? [...PROTECTED_WORDS, ...(opts?.protectedWords ?? [])]
-			: PROTECTED_WORDS;
-	const p = protectWords(text, words);
+	const p = protectWords(text, resolveProtectedWords(opts));
 	let out: string | null;
 	try {
 		out = raw(p.text);
@@ -192,7 +181,7 @@ function pipeline(
 	}
 	if (out == null) return null;
 	const restored = p.restore(out);
-	return isTraditionalTarget(config) ? normalizeZhanS2t(restored) : normalizeZheT2s(restored);
+	return postProcess(restored, isTraditionalTarget(config), opts);
 }
 
 /**
@@ -236,7 +225,7 @@ export async function convertWithConfig(
 	} catch {
 		return text;
 	}
-	const guard = opts?.guard ?? defaultGuard;
+	const guard = resolveGuard(opts);
 	return text
 		.split('\n')
 		.map((line) => {

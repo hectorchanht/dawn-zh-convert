@@ -29,11 +29,15 @@
 // where there is no DOM).
 
 import { detectLang } from './detect.js';
-import { PROTECTED_WORDS, protectWords, normalizeZhanS2t, normalizeZheT2s } from './protect.js';
+import { protectWords } from './protect.js';
+import { isChineseLine, postProcess, resolveEngine, resolveGuard, resolveProtectedWords } from './options.js';
+import type { ConvertOptions } from './options.js';
 import { convertWithConfigSync } from './opencc.js';
 import type { OpenCCConfigName } from './opencc.js';
 
 export { PROTECTED_WORDS } from './protect.js';
+export { isChineseLine, DEFAULT_CONVERT_OPTIONS } from './options.js';
+export type { ConvertOptions, NormalizerOptions } from './options.js';
 
 // Loads the tongwen engine modules, working around two packaging quirks:
 //   1. The top-level `tongwen-core` index eval-time references the DOM global
@@ -173,10 +177,7 @@ export function s2tConvertLineSync(text: string, opts?: ConvertOptions): string 
  * Japanese-kanji guard). Returns true ONLY for detected Chinese ('zh-Hant' |
  * 'zh-Hans'); empty / whitespace / pure-Latin lines detect as 'en' and return false.
  */
-export function isChineseLine(text: string): boolean {
-	const lang = detectLang(text);
-	return lang === 'zh-Hant' || lang === 'zh-Hans';
-}
+// isChineseLine lives in ./options (it is DEFAULT_CONVERT_OPTIONS.guard); re-exported above.
 
 /**
  * Position-aligned batch Simplified→Traditional convert (out.length === lines.length).
@@ -190,9 +191,9 @@ export function isChineseLine(text: string): boolean {
  */
 export async function s2tConvertLines(lines: string[], opts?: ConvertOptions): Promise<string[]> {
 	if (lines.length === 0) return [];
-	if (opts?.engine === 'opencc') {
+	if (resolveEngine(opts) === 'opencc') {
 		const { convertWithConfig } = await import('./opencc.js');
-		const config = opts.config ?? 's2t';
+		const config = opts?.config ?? 's2t';
 		return Promise.all(lines.map((line) => convertWithConfig(line, config, opts)));
 	}
 	try {
@@ -200,7 +201,7 @@ export async function s2tConvertLines(lines: string[], opts?: ConvertOptions): P
 		// while s2t is still in flight, and every line would come back unconverted.
 		await Promise.allSettled([loadConvertLine(), loadT2sConvertLine()]);
 		// s2t failed to load → per-line identity (the never-throw contract above).
-		const guard = effectiveGuard(opts);
+		const guard = resolveGuard(opts);
 		return lines.map((line) => (line && guard(line) ? (s2tConvertLineSync(line, opts) ?? line) : line));
 	} catch {
 		return lines.slice();
@@ -279,14 +280,14 @@ function loadT2sConvertLine(): Promise<ConvertLine> {
  */
 export async function t2sConvertLines(lines: string[], opts?: ConvertOptions): Promise<string[]> {
 	if (lines.length === 0) return [];
-	if (opts?.engine === 'opencc') {
+	if (resolveEngine(opts) === 'opencc') {
 		const { convertWithConfig } = await import('./opencc.js');
-		const config = opts.config ?? 't2s';
+		const config = opts?.config ?? 't2s';
 		return Promise.all(lines.map((line) => convertWithConfig(line, config, opts)));
 	}
 	try {
 		const convert = await loadT2sConvertLine();
-		const guard = effectiveGuard(opts);
+		const guard = resolveGuard(opts);
 		return lines.map((line) =>
 			line && guard(line) ? (convertCore(line, convert, 'zh-Hans', opts) ?? line) : line
 		);
@@ -373,46 +374,6 @@ function s2tMerge(text: string): string | null {
 }
 
 /**
- * Conversion options — the forward-compatible knob surface. Every exported
- * converter entry point that gates on "Chinese only" accepts this; new knobs
- * get added here without breaking the call shape.
- */
-export interface ConvertOptions {
-	/**
-	 * Line-eligibility predicate. Lines it rejects pass through untouched.
-	 * Defaults to `isChineseLine` (kana/hangul-first classifier): a Japanese
-	 * line with ZERO kana (pure kanji) still detects as Chinese and WILL be
-	 * converted — override this guard if your app needs stricter screening.
-	 */
-	guard?: (text: string) => boolean;
-	/**
-	 * Extra words to protect from conversion, ADDED to PROTECTED_WORDS.
-	 * Protected words are swapped for placeholders before conversion and
-	 * restored after — in EVERY direction (no locale change).
-	 */
-	protectedWords?: readonly string[];
-	/**
-	 * Conversion engine. Default 'tongwen' (the historical behaviour — every
-	 * existing caller is unaffected). 'opencc' routes through the OpenCC
-	 * engine (see ./opencc.ts): the async batch converters honour it
-	 * directly; `lockScriptSync` honours it via the warm sync handle, so
-	 * `warmConfig(config)` must have completed first (cold → identity).
-	 */
-	engine?: 'tongwen' | 'opencc';
-	/**
-	 * OpenCC config name (only used when `engine: 'opencc'`). Defaults per
-	 * entry point: 's2t' for s2t paths, 't2s' for t2s paths. See
-	 * OPENCC_CONFIGS for the full OpenCC config table.
-	 */
-	config?: OpenCCConfigName;
-}
-
-/** Resolve the effective guard: caller-supplied, else the default Chinese-only rule. */
-function effectiveGuard(opts?: ConvertOptions): (text: string) => boolean {
-	return opts?.guard ?? isChineseLine;
-}
-
-/**
  * Shared core: protect → convert → restore → (s2t: fix stale 佔 compounds).
  * Never throws: a converter fault reads as null (caller degrades to identity).
  */
@@ -422,11 +383,7 @@ function convertCore(
 	target: ZhScript,
 	opts?: ConvertOptions
 ): string | null {
-	const words =
-		(opts?.protectedWords?.length ?? 0) > 0
-			? [...PROTECTED_WORDS, ...(opts?.protectedWords ?? [])]
-			: PROTECTED_WORDS;
-	const p = protectWords(text, words);
+	const p = protectWords(text, resolveProtectedWords(opts));
 	let out: string | null;
 	try {
 		out = convert(p.text);
@@ -435,7 +392,7 @@ function convertCore(
 	}
 	if (out == null) return null;
 	const restored = p.restore(out);
-	return target === 'zh-Hant' ? normalizeZhanS2t(restored) : normalizeZheT2s(restored);
+	return postProcess(restored, target === 'zh-Hant', opts);
 }
 
 /**
@@ -461,10 +418,10 @@ function convertCore(
  */
 export function lockScriptSync(text: string, target: ZhScript, opts?: ConvertOptions): string {
 	if (!text) return text;
-	if (!effectiveGuard(opts)(text)) return text;
-	if (opts?.engine === 'opencc') {
+	if (!resolveGuard(opts)(text)) return text;
+	if (resolveEngine(opts) === 'opencc') {
 		// OpenCC via the warm sync handle (warmConfig first); cold → identity.
-		const config = opts.config ?? (target === 'zh-Hant' ? 's2t' : 't2s');
+		const config = opts?.config ?? (target === 'zh-Hant' ? 's2t' : 't2s');
 		return convertWithConfigSync(text, config, opts) ?? text;
 	}
 	const converted =

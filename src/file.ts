@@ -45,6 +45,7 @@
 
 import { s2tConvertLines, t2sConvertLines } from './convert.js';
 import type { ConvertOptions, ZhScript } from './convert.js';
+import { DEFAULT_CONVERT_OPTIONS } from './options.js';
 
 /** File-conversion options: every ConvertOptions knob, plus file-only ones. */
 export interface FileConvertOptions extends ConvertOptions {
@@ -54,6 +55,12 @@ export interface FileConvertOptions extends ConvertOptions {
 	 */
 	convertJsonKeys?: boolean;
 }
+
+/** Every FileConvertOptions default: DEFAULT_CONVERT_OPTIONS plus the file-only keys. */
+export const DEFAULT_FILE_CONVERT_OPTIONS = Object.freeze({
+	...DEFAULT_CONVERT_OPTIONS,
+	convertJsonKeys: false
+});
 
 /** The file formats convertFile understands. `fileFormatOf` maps extensions to these. */
 export type ZhFileFormat =
@@ -353,7 +360,7 @@ export async function convertJsonText(
 			if (v !== null && typeof v === 'object') {
 				const out: Record<string, unknown> = {};
 				for (const [k, val] of Object.entries(v)) {
-					const key = opts?.convertJsonKeys ? await convertText(k, target, opts) : k;
+					const key = (opts?.convertJsonKeys ?? DEFAULT_FILE_CONVERT_OPTIONS.convertJsonKeys) ? await convertText(k, target, opts) : k;
 					out[key] = await walk(val);
 				}
 				return out;

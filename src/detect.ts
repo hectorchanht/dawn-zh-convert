@@ -19,7 +19,7 @@
 //   3. Han present, no kana/hangul:
 //        simplified-only signal  → 'zh-Hans'
 //        traditional-only signal → 'zh-Hant'
-//        ambiguous (both/neither)→ 'zh-Hant'  (default Traditional)
+//        ambiguous (both/neither)→ opts.ambiguous (default 'zh-Hant')
 //   4. no CJK / Latin-dominant / empty → 'en'
 //
 // Kanji-only Japanese acceptably misclassifies as Chinese — rare for names/lyrics
@@ -53,8 +53,19 @@ const TRAD_ONLY = new Set(
 	)
 );
 
+/** detectLang options. */
+export interface DetectOptions {
+	/** Script answered for Han text with both or neither script signal (default 'zh-Hant'). */
+	ambiguous?: 'zh-Hant' | 'zh-Hans';
+}
+
+/** Every DetectOptions default. */
+export const DEFAULT_DETECT_OPTIONS = Object.freeze({
+	ambiguous: 'zh-Hant' as 'zh-Hant' | 'zh-Hans'
+});
+
 /** Pure source-language classifier. See module header for priority order. */
-export function detectLang(text: string): LangTag {
+export function detectLang(text: string, opts?: DetectOptions): LangTag {
 	if (!text) return 'en';
 	if (KANA.test(text)) return 'ja';
 	if (HANGUL.test(text)) return 'ko';
@@ -67,8 +78,8 @@ export function detectLang(text: string): LangTag {
 		}
 		if (simp && !trad) return 'zh-Hans';
 		if (trad && !simp) return 'zh-Hant';
-		// both signals OR neither (ambiguous Han) → default Traditional.
-		return 'zh-Hant';
+		// both signals OR neither (ambiguous Han) → opts.ambiguous (default Traditional).
+		return opts?.ambiguous ?? DEFAULT_DETECT_OPTIONS.ambiguous;
 	}
 	return 'en';
 }

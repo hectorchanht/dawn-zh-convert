@@ -67,7 +67,7 @@ const text = s2tConvertLineSync(name) ?? name;
 | `t2sConvertLineSync(text)` | Sync t2s. `null` until warm. |
 | `warmS2T()` / `warmT2S()` | Fire-and-forget warmers. |
 | `isChineseLine(text)` | `true` only for detected Chinese — kana/hangul lines return `false`. |
-| `detectLang(text)` | Pure classifier → `'en' \| 'zh-Hant' \| 'zh-Hans' \| 'ja' \| 'ko'`. Kana/hangul win over Han; ambiguous Han defaults to `'zh-Hant'`. |
+| `detectLang(text, opts?)` | Pure classifier → `'en' \| 'zh-Hant' \| 'zh-Hans' \| 'ja' \| 'ko'`. Kana/hangul win over Han; ambiguous Han → `opts.ambiguous` (default `'zh-Hant'`). |
 | `shouldTranslate(text, target, whitelist)` | Per-unit translation decision; Chinese targets always route through the converter (detection is unreliable on the small char-set). |
 | `convertWithConfig(text, config, opts?)` | **OpenCC path.** Async config-based conversion (per-line guard + protection). Never throws — identity on failure. |
 | `convertWithConfigSync(text, config, opts?)` | **OpenCC path.** Sync conversion once warm; `null` while cold. No guard — gate first. |
@@ -168,28 +168,52 @@ Exit 0 = clean, 1 = any leak or any unreadable input, 2 = usage. A page whose `<
 - **Residual t2s pass (0.8.1).** The default t2s converter now finishes with OpenCC's `TSCharacters` for variants tongwen's table lacks (牀 → 床, 峯 → 峰); targets outside the CJK basic block are never applied (Cantonese 嗰 stays).
 - **Fix route.** A false positive or a missed leak is fixed in this package (`SHARED_HANZI` or the converter corpus, with a test) — never a per-app table or a third-party converter.
 
-## ConvertOptions — every knob, your call
+## Options
 
-`lockScriptSync`, `s2tConvertLines` and `t2sConvertLines` all accept an optional
-`opts: ConvertOptions`. Nothing is hardcoded that a reasonable app would want to change:
+Every setting is an option and every default is exported as a frozen object the
+code itself reads — read or spread it instead of copying literals:
 
 ```ts
-import { lockScriptSync, type ConvertOptions } from '@dawn-studio/zh-convert';
+import { DEFAULT_CONVERT_OPTIONS, lockScriptSync, type ConvertOptions } from '@dawn-studio/zh-convert';
 
-// The "Chinese only" rule is just the default guard — replace it freely:
 lockScriptSync('こんにちは世界', 'zh-Hant');                                  // → unchanged (default guard)
 lockScriptSync('简体', 'zh-Hant', { guard: () => true });                     // → '簡體' (allow all)
-lockScriptSync('简体', 'zh-Hant', { guard: (t) => t !== '简体' });            // → '简体' (skip this line)
-
-await s2tConvertLines(['简体', '头发'], { guard: isChineseLine });            // explicit default
+lockScriptSync('混合著', 'zh-Hans', { normalizers: { zhe: false } });          // → engine output, 著 kept
+await t2sConvertLines(['訊息'], { phraseCorrections: { 讯息: '信息' } });     // → ['信息']
+const opts: ConvertOptions = { ...DEFAULT_CONVERT_OPTIONS, includeBuiltinProtected: false };
 ```
 
-| option | type | default | notes |
+### ConvertOptions (defaults in `DEFAULT_CONVERT_OPTIONS`)
+
+`lockScriptSync`, `s2tConvertLines`, `t2sConvertLines`, `convertWithConfig(Sync)` and
+every file converter accept it. Both engines (tongwen and OpenCC) honour every key.
+
+| option | type | default | why |
 |---|---|---|---|
-| `guard` | `(text: string) => boolean` | `isChineseLine` | Rejected lines pass through untouched. The default is the kana/hangul-first classifier — it already does the right thing for mixed-language text. |
-| `protectedWords` | `readonly string[]` | — | Extra words shielded from conversion, added to `PROTECTED_WORDS`. |
+| `guard` | `(text: string) => boolean` | `isChineseLine` | Rejected lines pass through untouched. The default is the kana/hangul-first classifier — right for mixed-language text; a pure-kanji Japanese line still converts, so override it for stricter screening. |
+| `protectedWords` | `readonly string[]` | `[]` | Extra words shielded from conversion in every direction, added to `PROTECTED_WORDS`. |
+| `includeBuiltinProtected` | `boolean` | `true` | Keep the built-in `PROTECTED_WORDS` (`占`, so divination 占卜/占卦 never becomes 佔). `false` protects only your `protectedWords` — for a corpus where 占 → 佔 is wanted. |
+| `phraseCorrections` | `Record<string, string>` | `{}` | Extra whole-phrase fixes `{ wrong: right }` applied to t2s output, merged over `T2S_PHRASE_CORRECTIONS` (same key → yours wins). For house terms tongwen gets wrong. |
+| `includeBuiltinPhraseCorrections` | `boolean` | `true` | Keep the built-in `T2S_PHRASE_CORRECTIONS` (显着→显著, 夥伴→伙伴, 计画→计划, 透过计划→通过计划). `false` applies only yours. |
+| `normalizers` | `{ zhe?: boolean; zhan?: boolean }` | `{ zhe: true, zhan: true }` | House normalizers after conversion. `zhe` (t2s): durative 著 → 着 outside 著名/顯著/… keep-compounds. `zhan` (s2t): stale 佔卜/佔卦 → 占, and 占有 → 佔有. Turn one off to get the raw engine output. |
 | `engine` | `'tongwen' \| 'opencc'` | `'tongwen'` | Conversion engine. `'opencc'` routes the async batch converters directly; `lockScriptSync` uses the warm OpenCC sync handle (cold → identity). |
-| `config` | `OpenCCConfigName` | `'s2t'` / `'t2s'` per entry point | OpenCC config name; only used when `engine: 'opencc'`. |
+| `config` | `OpenCCConfigName` | `'s2t'` / `'t2s'` per entry point | OpenCC config name; only used when `engine: 'opencc'`. Not in the defaults object because it depends on direction. |
+
+### FileConvertOptions (defaults in `DEFAULT_FILE_CONVERT_OPTIONS`)
+
+Every `ConvertOptions` key, plus:
+
+| option | type | default | why |
+|---|---|---|---|
+| `convertJsonKeys` | `boolean` | `false` | JSON only: also convert object keys. Off because keys are usually programmatic identifiers. |
+
+### detectLang(text, opts?) (defaults in `DEFAULT_DETECT_OPTIONS`)
+
+| option | type | default | why |
+|---|---|---|---|
+| `ambiguous` | `'zh-Hant' \| 'zh-Hans'` | `'zh-Hant'` | Answer for Han text with both or neither script signal (e.g. 中文). Traditional by default (house display script); set `'zh-Hans'` for a Simplified-first corpus. A clear signal always wins. |
+
+Data tables are exported too: `PROTECTED_WORDS`, `T2S_PHRASE_CORRECTIONS`, `SHARED_HANZI`, `OPENCC_CONFIGS`.
 
 ## Notes
 

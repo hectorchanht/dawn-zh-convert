@@ -9,11 +9,13 @@ export {
 	warmS2T,
 	warmT2S,
 	warmScript,
-	PROTECTED_WORDS
+	PROTECTED_WORDS,
+	DEFAULT_CONVERT_OPTIONS
 } from './convert.js';
-export type { ZhScript, ConvertOptions } from './convert.js';
-export { detectLang, shouldTranslate } from './detect.js';
-export type { LangTag } from './detect.js';
+export type { ZhScript, ConvertOptions, NormalizerOptions } from './convert.js';
+export { T2S_PHRASE_CORRECTIONS } from './protect.js';
+export { detectLang, shouldTranslate, DEFAULT_DETECT_OPTIONS } from './detect.js';
+export type { LangTag, DetectOptions } from './detect.js';
 // OpenCC engine path (0.5.0+): config-based conversion modelled on OpenCC's
 // preset configs (s2t, s2twp, hk2s, …). The tongwen path above stays the
 // default; these are opt-in.
@@ -31,6 +33,7 @@ export type { OpenCCConfig, OpenCCConfigName, OpenCCLocale } from './opencc.js';
 // API above — this layer is format plumbing only. See ./file.ts.
 export {
 	SUPPORTED_FILE_FORMATS,
+	DEFAULT_FILE_CONVERT_OPTIONS,
 	fileFormatOf,
 	convertFile,
 	convertPlainText,

@@ -119,12 +119,16 @@ export const T2S_PHRASE_CORRECTIONS: Readonly<Record<string, string>> = {
 	'透过计划': '通过计划'
 };
 
-export function normalizeZheT2s(text: string): string {
-	if (!text.includes('著') && !Object.keys(T2S_PHRASE_CORRECTIONS).some((k) => text.includes(k)))
-		return text;
+export function normalizeZheT2s(
+	text: string,
+	corrections: Readonly<Record<string, string>> = T2S_PHRASE_CORRECTIONS,
+	zhe = true
+): string {
+	const keys = Object.keys(corrections).filter(Boolean);
+	if (!(zhe && text.includes('著')) && !keys.some((k) => text.includes(k))) return text;
 	let out = text;
-	for (const [from, to] of Object.entries(T2S_PHRASE_CORRECTIONS)) {
-		out = out.split(from).join(to);
+	for (const from of keys) {
+		out = out.split(from).join(corrections[from]!);
 	}
-	return out.replace(ZHE_KEEP_RE, (m, keep) => keep ?? '着');
+	return zhe ? out.replace(ZHE_KEEP_RE, (m, keep) => keep ?? '着') : out;
 }
