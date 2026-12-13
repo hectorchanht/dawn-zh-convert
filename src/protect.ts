@@ -107,7 +107,16 @@ const ZHE_KEEP_RE = new RegExp(`(${ZHE_KEEP_COMPOUNDS.join('|')})|著`, 'g');
  */
 export const T2S_PHRASE_CORRECTIONS: Readonly<Record<string, string>> = {
 	'显着': '显著',
-	'夥伴': '伙伴'
+	'夥伴': '伙伴',
+	// 計畫 (Taiwan register, "plan" as noun) — tongwen's char map yields the
+	// non-word 计画; the standard Simplified noun is 计划. 计画 has no other
+	// legitimate reading, so the whole-phrase fix is safe. (W3 corpus, 2026-11-25)
+	'计画': '计划',
+	// 透過計劃來… ("by means of the plan") — after the 计画 fix above, 透过计划
+	// in the by-means-of sense is 通过计划 in standard Simplified. Bare 透过 is
+	// left alone: 透过窗户 (through a medium) is correct as-is. Order matters:
+	// this entry must run after 计画→计划. (W3 corpus, 2026-11-25)
+	'透过计划': '通过计划'
 };
 
 export function normalizeZheT2s(text: string): string {

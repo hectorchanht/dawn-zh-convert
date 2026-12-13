@@ -141,6 +141,31 @@ Rough script-lock equivalents: `zh-Hant` ≈ `s2t`, `zh-Hans` ≈ `t2s` — the 
 | `s2hkp` | cn → hkp | Simplified → Traditional (Hong Kong, with Hong Kong phrases) |
 | `hk2sp` | hkp → cn | Traditional (Hong Kong) → Simplified (with Mainland phrases; upstream: still developing) |
 
+## Script-leak lint (0.8.0+) — the check on the display layer
+
+Dawn rule (Playbook §E): an app renders every string **pre-converted once into the UI-selected script** (zht → `zh-Hant`, zhs → `zh-Hans`) — no per-surface ad-hoc conversion, no surface that ignores the UI locale. The leak lint is the automated check on that rule: Simplified-only characters in a `zh-Hant` UI fail, Traditional-only characters in a `zh-Hans` UI fail.
+
+```ts
+import { findScriptLeaks, formatScriptLeaks } from '@dawn-studio/zh-convert';
+
+const leaks = await findScriptLeaks(renderedText, 'zh-Hant');
+// [{ char: '盘', expected: '盤', index: 3, line: 1, context: '八字命盘' }]
+if (leaks.length) throw new Error(formatScriptLeaks(leaks, 'home page'));
+```
+
+CLI — files or live URLs; the UI script comes from `<html lang>` (`--script` to force it):
+
+```bash
+npx zh-leak-lint https://example.app/ ./dist/index.html
+npx zh-leak-lint --script zh-Hans ./fixtures/zhs-strings.txt
+```
+
+Exit 0 = clean, 1 = any leak or any unreadable input, 2 = usage. A page whose `<html lang>` names no script is reported `skip`, never `ok`.
+
+- **Character level.** A leak is a character OpenCC's `STCharacters` (`TSCharacters` for zh-Hans) maps to a different form, minus `SHARED_HANZI` — characters that are normal in both scripts (里 公里, 台 台灣, 占 占卜, 凶 吉凶, 乾 乾坤). Kana/hangul lines are skipped (国 in Japanese is not a leak).
+- **Not never-throw.** It is a test tool: `findScriptLeaks` rejects if its tables cannot load — a gate must not pass blind.
+- **Fix route.** A false positive or a missed leak is fixed in this package (`SHARED_HANZI` or the converter corpus, with a test) — never a per-app table or a third-party converter.
+
 ## ConvertOptions — every knob, your call
 
 `lockScriptSync`, `s2tConvertLines` and `t2sConvertLines` all accept an optional

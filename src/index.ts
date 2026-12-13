@@ -43,3 +43,13 @@ export {
 	convertEpub
 } from './file.js';
 export type { FileConvertOptions, ZhFileFormat } from './file.js';
+// Script-leak lint (0.8.0+): the automated check on the display-layer rule —
+// Simplified-only characters in a zh-Hant UI (and the mirror). See ./leak.ts.
+export {
+	findScriptLeaks,
+	findScriptLeaksSync,
+	warmLeakLint,
+	formatScriptLeaks,
+	SHARED_HANZI
+} from './leak.js';
+export type { ScriptLeak } from './leak.js';
