@@ -107,3 +107,9 @@ describe('residual t2s pass (0.8.1) — leaks the lint found on a live zh-Hans p
 		expect(await findScriptLeaks(lockScriptSync(t, 'zh-Hans'), 'zh-Hans')).toEqual([]);
 	});
 });
+
+describe('fleet sweep 2026-12-13 false positives (0.8.2)', () => {
+	it('Cantonese 吓 (試吓, goldenseam) is not a zh-Hant leak', async () => {
+		expect(await findScriptLeaks('縫入甲格（試吓換走兜嗰塊）', 'zh-Hant')).toEqual([]);
+	});
+});

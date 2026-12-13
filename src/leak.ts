@@ -51,12 +51,13 @@ export interface ScriptLeak {
  * target script, so the lint never flags them on their own. Keyed by the UI
  * script the text is checked against.
  *
- *   zh-Hant: Simplified-table characters that are normal Traditional too.
+ *   zh-Hant: Simplified-table characters that are normal Traditional too
+ *            (incl. Cantonese written usage: 吓 in 試吓 / 等吓).
  *   zh-Hans: Traditional-table characters that are normal Simplified too.
  */
 export const SHARED_HANZI: Readonly<Record<ZhScript, string>> = Object.freeze({
 	'zh-Hant':
-		'于云余台干后斗范朴准里丑么仆凶几吁咸尸岳征恒杰涌游秘采郁辟雇岩峰群唇床挂晒栖洒涂痴皂粽羡吃占伙佣凄划厘咨夸帘昵杠柜灶炖熏瓮肴膻蝎跖霉',
+		'于云余台干后斗范朴准里丑么仆凶几吁咸尸岳征恒杰涌游秘采郁辟雇岩峰群唇床挂晒栖洒涂痴皂粽羡吃占伙佣凄划厘咨夸帘昵杠柜灶炖熏瓮肴膻蝎跖霉吓',
 	'zh-Hans': '乾夥'
 });
 
