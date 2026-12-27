@@ -1,149 +1,151 @@
 # @dawn-studio/zh-convert
 
-Chinese script conversion for Dawn Studio apps: **Simplified ⇄ Traditional** (phrase-aware, idempotent), lazy-loaded, never-throw. Extracted from OpenMusic's battle-tested `zh-convert` + `i18n/detect` modules.
+**[繁體中文](README.md) | [English](README.en.md)**
 
-Default engine: [`tongwen-core`](https://www.npmjs.com/package/tongwen-core) + [`tongwen-dict`](https://www.npmjs.com/package/tongwen-dict) (both MIT) — declared as real dependencies, installed automatically. Since 0.5.0 there is also an **opt-in OpenCC engine** (config-based, see below). This package adds the house layer:
+供 Dawn Studio app 使用的中文字體轉換：**簡體 ⇄ 繁體**（識別詞組、idempotent），lazy-loaded，never-throw。抽取自 OpenMusic 久經實戰的 `zh-convert` + `i18n/detect` module。
 
-- **Lazy, memoized dict loads** via dynamic `import()` — the ~72 KB s2t / ~22 KB t2s tables stay out of the initial bundle, fetched at most once.
-- **Synchronous handles** (`s2tConvertLineSync`, `t2sConvertLineSync`) published once warm — no-flash first renders.
-- **Idempotent s2t merge** — tongwen's s2t phrase table is keyed on Simplified, so direct s2t of an already-Traditional 周杰倫 misses the phrase and per-char maps 杰 → 傑 (→ 周傑倫). The merge folds to Simplified first, then per code point keeps the source spelling wherever t2s changed the char.
-- **Never-throw** — any import/build/convert failure degrades to identity, never a throw.
-- **Japanese guard** — the kana/hangul-first classifier means Japanese lines (kana present) are never wrongly Traditionalized.
+預設引擎：[`tongwen-core`](https://www.npmjs.com/package/tongwen-core) + [`tongwen-dict`](https://www.npmjs.com/package/tongwen-dict)（均為 MIT），宣告為正式 dependency，會自動安裝。自 0.5.0 起，另有**須主動選用的 OpenCC 引擎**（以 config 為本，見下文）。本 package 在其上加入自家一層：
 
-## Install
+- **Lazy、memoized 字典載入**，經動態 `import()`：約 72 KB 的 s2t／約 22 KB 的 t2s table 不進入初始 bundle，最多只下載一次。
+- **同步 handle**（`s2tConvertLineSync`、`t2sConvertLineSync`），warm 後即可使用，首次 render 不閃動。
+- **Idempotent s2t merge**：tongwen 的 s2t 詞組 table 以簡體為 key，故對本已是繁體的 周杰倫 直接作 s2t，會錯過該詞組，逐字對應又把 杰 → 傑（→ 周傑倫）。此 merge 先折疊為簡體，再逐個 code point 處理：凡 t2s 曾改動的字，均保留來源寫法。
+- **Never-throw**：任何 import／build／轉換失敗均降級為 identity，絕不 throw。
+- **日文 guard**：classifier 先判 kana/hangul，故日文行（含 kana）絕不會被誤轉為繁體。
+
+## 安裝
 
 ```bash
 npm i @dawn-studio/zh-convert
 ```
 
-## Quick start
+## 快速開始
 
 ```ts
 import {
-  lockScriptSync,   // force one line into a script — the entry point most apps want
-  warmScript,       // await dict builds so the first render doesn't flash
-  s2tConvertLines,  // batch Simplified → Traditional (position-aligned)
-  t2sConvertLines,  // batch Traditional → Simplified
-  isChineseLine,    // predicate: safe to convert offline?
-  detectLang,       // pure classifier: en | zh-Hant | zh-Hans | ja | ko
-  shouldTranslate,  // per-text-unit "should this be translated?" decision
+  lockScriptSync,   // 將一行強制轉為指定字體；大部分 app 只需此 entry point
+  warmScript,       // 等待字典 build，首次 render 不閃動
+  s2tConvertLines,  // 批次 簡體 → 繁體（位置對齊）
+  t2sConvertLines,  // 批次 繁體 → 簡體
+  isChineseLine,    // predicate：可否安全作離線轉換？
+  detectLang,       // 純 classifier：en | zh-Hant | zh-Hans | ja | ko
+  shouldTranslate,  // 逐文字單位決定「應否翻譯」
 } from '@dawn-studio/zh-convert';
 
-// 1. Warm early (e.g. app boot) when the target is Traditional:
+// 1. target 為繁體時，及早 warm（例如 app 啟動時）：
 await warmScript('zh-Hant');
 
-// 2. Force any upstream text into the user's script — Chinese only, everything
-//    else passes through untouched, never throws, never returns null:
+// 2. 將任何上游文字強制轉為使用者的字體；只處理中文，其餘
+//    原樣通過，絕不 throw，絕不回傳 null：
 lockScriptSync('周杰伦', 'zh-Hant'); // → '周杰倫'
-lockScriptSync('周杰倫', 'zh-Hant'); // → '周杰倫' (idempotent — source spelling kept)
-lockScriptSync('こんにちは', 'zh-Hant'); // → 'こんにちは' (Japanese untouched)
+lockScriptSync('周杰倫', 'zh-Hant'); // → '周杰倫' （idempotent，保留來源寫法）
+lockScriptSync('こんにちは', 'zh-Hant'); // → 'こんにちは' （日文不變）
 ```
 
-Batch conversion (lyrics, search results):
+批次轉換（歌詞、搜尋結果）：
 
 ```ts
 await s2tConvertLines(['头发', '', '简体中文']); // → ['頭髮', '', '簡體中文']
 await t2sConvertLines(['止戰之殤']);              // → ['止战之殇']
 ```
 
-No-flash sync path for render loops — returns `null` until warm:
+供 render loop 使用、不閃動的同步路徑；warm 之前回傳 `null`：
 
 ```ts
 import { warmS2T, s2tConvertLineSync } from '@dawn-studio/zh-convert';
-warmS2T(); // fire-and-forget at boot
-// ... in render:
+warmS2T(); // 啟動時 fire-and-forget
+// ... render 之內：
 const text = s2tConvertLineSync(name) ?? name;
 ```
 
 ## API
 
-| Export | Description |
+| 匯出 | 說明 |
 |---|---|
-| `lockScriptSync(text, target, opts?)` | Force one line into `'zh-Hant'`/`'zh-Hans'`. Never throws, never null. **Use this.** |
-| `warmScript(target)` | Await the dict build(s) a lock target needs. Never rejects. |
-| `s2tConvertLines(lines, opts?)` | Batch s2t, position-aligned, blanks preserved. |
-| `t2sConvertLines(lines, opts?)` | Batch t2s, position-aligned. No-op on already-Simplified input. |
-| `s2tConvertLineSync(text)` | Sync s2t (idempotent merge). `null` until warm. Gate on `isChineseLine` first. |
-| `t2sConvertLineSync(text)` | Sync t2s. `null` until warm. |
-| `warmS2T()` / `warmT2S()` | Fire-and-forget warmers. |
-| `isChineseLine(text)` | `true` only for detected Chinese — kana/hangul lines return `false`. |
-| `detectLang(text, opts?)` | Pure classifier → `'en' \| 'zh-Hant' \| 'zh-Hans' \| 'ja' \| 'ko'`. Kana/hangul win over Han; ambiguous Han → `opts.ambiguous` (default `'zh-Hant'`). |
-| `shouldTranslate(text, target, whitelist)` | Per-unit translation decision; Chinese targets always route through the converter (detection is unreliable on the small char-set). |
-| `convertWithConfig(text, config, opts?)` | **OpenCC path.** Async config-based conversion (per-line guard + protection). Never throws — identity on failure. |
-| `convertWithConfigSync(text, config, opts?)` | **OpenCC path.** Sync conversion once warm; `null` while cold. No guard — gate first. |
-| `warmConfig(config)` | **OpenCC path.** Await a config's lazy build. Never rejects. |
-| `isConfigWarm(config)` | **OpenCC path.** Whether a config's sync handle is ready. |
-| `OPENCC_CONFIGS` / `openccConfig(name)` | **OpenCC path.** The preset config table / lookup (unknown names fall back to `s2t`). |
-| `convertFile(data, filename, target, opts?)` | **File path (0.6.0+).** Whole-file conversion dispatched by extension — see below. Same kind out as in (string/bytes). Unsupported/corrupt → input unchanged. |
-| `convertPlainText(text, target, opts?)` | **File path.** Whole plain-text document (txt/md/csv/lrc), line-wise. |
-| `convertSubtitleText(text, format, target, opts?)` | **File path.** Subtitle content (srt/vtt/ass/ssa); ASS `{...}` override blocks protected. |
-| `convertHtml(html, target, opts?)` | **File path.** HTML text nodes only — tags, attributes, comments, `<script>`/`<style>` verbatim. |
-| `convertJsonText(json, target, opts?)` | **File path.** JSON string values (keys opt-in via `convertJsonKeys`); order + detected indent preserved. |
-| `convertDocx(bytes, target, opts?)` | **File path.** DOCX `<w:t>` text in document/header/footer/note parts; rest byte-identical. |
-| `convertEpub(bytes, target, opts?)` | **File path.** EPUB XHTML text + OPF/NCX metadata; `mimetype` stays first + stored. |
-| `fileFormatOf(filename)` / `SUPPORTED_FILE_FORMATS` | **File path.** Extension → format lookup (null when unsupported) / the supported-format list. |
+| `lockScriptSync(text, target, opts?)` | 將一行強制轉為 `'zh-Hant'`/`'zh-Hans'`。絕不 throw，絕不回傳 null。**請用此函式。** |
+| `warmScript(target)` | 等待 lock target 所需的字典 build 完成。絕不 reject。 |
+| `s2tConvertLines(lines, opts?)` | 批次 s2t，位置對齊，保留空行。 |
+| `t2sConvertLines(lines, opts?)` | 批次 t2s，位置對齊。輸入本已是簡體時為 no-op。 |
+| `s2tConvertLineSync(text)` | 同步 s2t（idempotent merge）。warm 之前為 `null`。須先以 `isChineseLine` 把關。 |
+| `t2sConvertLineSync(text)` | 同步 t2s。warm 之前為 `null`。 |
+| `warmS2T()` / `warmT2S()` | Fire-and-forget 的 warmer。 |
+| `isChineseLine(text)` | 只有偵測為中文才回傳 `true`；kana/hangul 行回傳 `false`。 |
+| `detectLang(text, opts?)` | 純 classifier → `'en' \| 'zh-Hant' \| 'zh-Hans' \| 'ja' \| 'ko'`。Kana/hangul 優先於漢字；無法判別的漢字 → `opts.ambiguous`（預設 `'zh-Hant'`）。 |
+| `shouldTranslate(text, target, whitelist)` | 逐單位決定是否翻譯；中文 target 一律經 converter 處理（字數少時，偵測並不可靠）。 |
+| `convertWithConfig(text, config, opts?)` | **OpenCC 路徑。** 以 config 為本的非同步轉換（逐行 guard + 保護）。絕不 throw，失敗時為 identity。 |
+| `convertWithConfigSync(text, config, opts?)` | **OpenCC 路徑。** warm 後可同步轉換；cold 時為 `null`。無 guard，須先自行把關。 |
+| `warmConfig(config)` | **OpenCC 路徑。** 等待某 config 的 lazy build。絕不 reject。 |
+| `isConfigWarm(config)` | **OpenCC 路徑。** 某 config 的同步 handle 是否就緒。 |
+| `OPENCC_CONFIGS` / `openccConfig(name)` | **OpenCC 路徑。** 預設 config table／查詢（未知名稱 fallback 至 `s2t`）。 |
+| `convertFile(data, filename, target, opts?)` | **檔案路徑（0.6.0+）。** 按副檔名分派的整檔轉換，見下文。輸出與輸入同類（string/bytes）。不支援／已損壞 → 輸入原樣回傳。 |
+| `convertPlainText(text, target, opts?)` | **檔案路徑。** 整份純文字文件（txt/md/csv/lrc），逐行處理。 |
+| `convertSubtitleText(text, format, target, opts?)` | **檔案路徑。** 字幕內容（srt/vtt/ass/ssa）；ASS `{...}` override block 受保護。 |
+| `convertHtml(html, target, opts?)` | **檔案路徑。** 只轉換 HTML text node；tag、attribute、comment、`<script>`/`<style>` 原樣保留。 |
+| `convertJsonText(json, target, opts?)` | **檔案路徑。** JSON string value（key 須以 `convertJsonKeys` 主動啟用）；保留次序 + 偵測所得縮排。 |
+| `convertDocx(bytes, target, opts?)` | **檔案路徑。** DOCX 的 document/header/footer/note 部分內之 `<w:t>` 文字；其餘 byte-identical。 |
+| `convertEpub(bytes, target, opts?)` | **檔案路徑。** EPUB XHTML 文字 + OPF/NCX metadata；`mimetype` 保持在首位 + stored。 |
+| `fileFormatOf(filename)` / `SUPPORTED_FILE_FORMATS` | **檔案路徑。** 副檔名 → 格式查詢（不支援時為 null）／支援格式清單。 |
 
-## File-level conversion (0.6.0+) — files in, files out
+## 檔案層級轉換（0.6.0+）：檔案入，檔案出
 
-The line API made every consumer hand-roll file plumbing (the zhconvert SaaS grew a private jszip + iconv-lite stack just for uploads). Since 0.6.0 the library takes whole files — the universality pattern of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee) (MIT; a 263-format offline file converter), implemented with JS-native plumbing because Filee itself is a .NET desktop app and this package runs in browsers, on the edge and in Node. The conversion **engine is unchanged** — files are converted through `s2tConvertLines`/`t2sConvertLines`, so phrase quality, idempotency, protected words, the Japanese guard and never-throw all carry over.
+逐行 API 迫使每個使用者自行處理檔案（zhconvert SaaS 單為上傳功能，便養出一套私有的 jszip + iconv-lite stack）。自 0.6.0 起，本 library 可接收整個檔案，採用 [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee)（MIT；支援 263 種格式的離線檔案轉換器）的通用模式，但以 JS 原生方式實作，因為 Filee 本身是 .NET 桌面 app，而本 package 於瀏覽器、edge 及 Node 執行。轉換**引擎不變**：檔案經 `s2tConvertLines`/`t2sConvertLines` 轉換，故詞組質素、idempotency、受保護詞、日文 guard 及 never-throw 全部沿用。
 
 ```ts
 import { convertFile, fileFormatOf } from '@dawn-studio/zh-convert';
 
 if (fileFormatOf(file.name)) {
-  const out = await convertFile(await file.text(), file.name, 'zh-Hant'); // string formats
+  const out = await convertFile(await file.text(), file.name, 'zh-Hant'); // string 格式
   const outBytes = await convertFile(new Uint8Array(await file.arrayBuffer()), 'book.epub', 'zh-Hans');
 }
 ```
 
-Supported: `txt md csv lrc` (line-wise) · `srt vtt ass ssa` (subtitle text; ASS override blocks protected) · `html htm xhtml` (text nodes only) · `json` (string values; keys with `convertJsonKeys: true`) · `docx` (`<w:t>` runs) · `xlsx` (`<t>` runs in sharedStrings + worksheet inline strings, + docProps) · `pptx` (`<a:t>` runs in slides/notes/layouts/masters, + docProps) · `epub` (XHTML + OPF/NCX). **PDF is deliberately unsupported** — faithful PDF text rewrite needs a native engine (Filee delegates it to PDFium-class engines); there is no honest pure-JS equivalent, so `fileFormatOf('x.pdf')` is `null` and `convertFile` returns PDFs unchanged. Known ceilings: OOXML text split across runs converts per run (a phrase spanning a run boundary converts per-char); HTML entity-encoded Han (`&#x6F22;`) is ASCII and is not decoded; JSON re-serialisation normalises number spellings. Zip plumbing is [`fflate`](https://www.npmjs.com/package/fflate) (MIT, zero-dependency), dynamically imported — string-only callers never download it.
+支援：`txt md csv lrc`（逐行）· `srt vtt ass ssa`（字幕文字；ASS override block 受保護）· `html htm xhtml`（只限 text node）· `json`（string value；設定 `convertJsonKeys: true` 則包括 key）· `docx`（`<w:t>` run）· `xlsx`（sharedStrings 內的 `<t>` run + worksheet inline string，+ docProps）· `pptx`（slides/notes/layouts/masters 內的 `<a:t>` run，+ docProps）· `epub`（XHTML + OPF/NCX）。**刻意不支援 PDF**：忠實改寫 PDF 文字需要 native 引擎（Filee 將其交由 PDFium 級引擎處理），純 JS 並無名副其實的等效方案，故 `fileFormatOf('x.pdf')` 為 `null`，`convertFile` 亦將 PDF 原樣回傳。已知上限：OOXML 文字若分散於多個 run，會逐 run 轉換（跨越 run 邊界的詞組會逐字轉換）；以 HTML entity 編碼的漢字（`&#x6F22;`）屬 ASCII，不會解碼；JSON 重新序列化會統一數字寫法。Zip 處理採用 [`fflate`](https://www.npmjs.com/package/fflate)（MIT，零 dependency），以動態 import 載入，只處理 string 的 caller 絕不會下載它。
 
-## OpenCC engine (0.5.0+) — config-based conversion
+## OpenCC 引擎（0.5.0+）：以 config 為本的轉換
 
-Modelled on [OpenCC](https://github.com/byvoid/opencc)'s preset **config** system — the same config names as upstream OpenCC and the [online converter](https://opencc.js.org/converter?config=s2t) (`?config=s2t`). Implemented with [`opencc-js`](https://www.npmjs.com/package/opencc-js) (the pure-JavaScript port of OpenCC; dictionaries derived from OpenCC data, MIT AND Apache-2.0) — **not** the official `opencc` npm package, which is a native addon and cannot run in browsers or on the edge.
+仿照 [OpenCC](https://github.com/byvoid/opencc) 的預設 **config** 系統，config 名稱與上游 OpenCC 及[線上轉換器](https://opencc.js.org/converter?config=s2t)（`?config=s2t`）相同。以 [`opencc-js`](https://www.npmjs.com/package/opencc-js) 實作（OpenCC 的純 JavaScript port；字典源自 OpenCC 資料，MIT AND Apache-2.0），**並非**官方 `opencc` npm package；後者為 native addon，無法在瀏覽器或 edge 執行。
 
 ```ts
 import { convertWithConfig, convertWithConfigSync, warmConfig, OPENCC_CONFIGS } from '@dawn-studio/zh-convert';
 
-await convertWithConfig('鼠标', 's2twp');        // → '滑鼠' (Taiwan phrases)
-await convertWithConfig('軟體', 'tw2sp');        // → '软件' (Mainland phrases)
-await warmConfig('s2t');                          // warm the sync handle…
-convertWithConfigSync('汉字', 's2t');             // → '漢字' (null while cold)
+await convertWithConfig('鼠标', 's2twp');        // → '滑鼠' （台灣用語）
+await convertWithConfig('軟體', 'tw2sp');        // → '软件' （內地用語）
+await warmConfig('s2t');                          // warm 同步 handle……
+convertWithConfigSync('汉字', 's2t');             // → '漢字' （cold 時為 null）
 ```
 
-Or route the existing APIs through OpenCC with `ConvertOptions`:
+亦可以 `ConvertOptions` 將現有 API 導向 OpenCC：
 
 ```ts
 await s2tConvertLines(['鼠标'], { engine: 'opencc', config: 's2twp' }); // → ['滑鼠']
-lockScriptSync('汉字', 'zh-Hant', { engine: 'opencc' }); // sync handle — warmConfig('s2t') first; cold → identity
+lockScriptSync('汉字', 'zh-Hant', { engine: 'opencc' }); // 同步 handle，須先 warmConfig('s2t')；cold → identity
 ```
 
-The default engine stays `tongwen`; OpenCC is strictly opt-in. The OpenCC path keeps every house guarantee: lazy per-config loading (dynamic `import()`, never in the initial bundle), never-throw identity fallback, the same Chinese-only guard, and `PROTECTED_WORDS` protection (占 never becomes 佔 on OpenCC paths either; 占有→佔有 still works).
+預設引擎仍為 `tongwen`；OpenCC 必須主動選用。OpenCC 路徑保留所有自家保證：逐 config lazy 載入（動態 `import()`，絕不進入初始 bundle）、never-throw 的 identity fallback、相同的只限中文 guard，以及 `PROTECTED_WORDS` 保護（在 OpenCC 路徑上，占 同樣絕不變成 佔；占有→佔有 仍然有效）。
 
-### Config table (upstream OpenCC names ↔ opencc-js locales)
+### Config table（上游 OpenCC 名稱 ↔ opencc-js locale）
 
-Rough script-lock equivalents: `zh-Hant` ≈ `s2t`, `zh-Hans` ≈ `t2s` — the regional configs (`s2tw`, `s2hk`, …) additionally normalize regional variants/phrases, which the script lock deliberately does not do.
+大致等同的 script lock：`zh-Hant` ≈ `s2t`，`zh-Hans` ≈ `t2s`。地區 config（`s2tw`、`s2hk`……）另會統一地區異體字／用語，而 script lock 刻意不作此處理。
 
-| config | from → to | meaning |
+| config | 由 → 至 | 意義 |
 |---|---|---|
-| `s2t` | cn → t | Simplified → Traditional (OpenCC standard) |
-| `t2s` | t → cn | Traditional (OpenCC standard) → Simplified |
-| `s2tw` | cn → tw | Simplified → Traditional (Taiwan standard) |
-| `tw2s` | tw → cn | Traditional (Taiwan) → Simplified |
-| `s2hk` | cn → hk | Simplified → Traditional (Hong Kong standard) |
-| `hk2s` | hk → cn | Traditional (Hong Kong) → Simplified |
-| `s2twp` | cn → twp | Simplified → Traditional (Taiwan, with Taiwan phrases: 鼠标→滑鼠, 软件→軟體) |
-| `tw2sp` | twp → cn | Traditional (Taiwan) → Simplified (with Mainland phrases: 軟體→软件) |
-| `t2tw` | t → tw | Traditional (OpenCC standard) → Traditional (Taiwan) |
-| `tw2t` | tw → t | Traditional (Taiwan) → Traditional (OpenCC standard) |
-| `t2hk` | t → hk | Traditional (OpenCC standard) → Traditional (Hong Kong) |
-| `hk2t` | hk → t | Traditional (Hong Kong) → Traditional (OpenCC standard) |
-| `s2hkp` | cn → hkp | Simplified → Traditional (Hong Kong, with Hong Kong phrases) |
-| `hk2sp` | hkp → cn | Traditional (Hong Kong) → Simplified (with Mainland phrases; upstream: still developing) |
+| `s2t` | cn → t | 簡體 → 繁體（OpenCC 標準） |
+| `t2s` | t → cn | 繁體（OpenCC 標準）→ 簡體 |
+| `s2tw` | cn → tw | 簡體 → 繁體（台灣標準） |
+| `tw2s` | tw → cn | 繁體（台灣）→ 簡體 |
+| `s2hk` | cn → hk | 簡體 → 繁體（香港標準） |
+| `hk2s` | hk → cn | 繁體（香港）→ 簡體 |
+| `s2twp` | cn → twp | 簡體 → 繁體（台灣，採用台灣用語：鼠标→滑鼠，软件→軟體） |
+| `tw2sp` | twp → cn | 繁體（台灣）→ 簡體（採用內地用語：軟體→软件） |
+| `t2tw` | t → tw | 繁體（OpenCC 標準）→ 繁體（台灣） |
+| `tw2t` | tw → t | 繁體（台灣）→ 繁體（OpenCC 標準） |
+| `t2hk` | t → hk | 繁體（OpenCC 標準）→ 繁體（香港） |
+| `hk2t` | hk → t | 繁體（香港）→ 繁體（OpenCC 標準） |
+| `s2hkp` | cn → hkp | 簡體 → 繁體（香港，採用香港用語） |
+| `hk2sp` | hkp → cn | 繁體（香港）→ 簡體（採用內地用語；上游仍在開發） |
 
-## Script-leak lint (0.8.0+) — the check on the display layer
+## Script-leak lint（0.8.0+）：顯示層的檢查
 
-Dawn rule (Playbook §E): an app renders every string **pre-converted once into the UI-selected script** (zht → `zh-Hant`, zhs → `zh-Hans`) — no per-surface ad-hoc conversion, no surface that ignores the UI locale. The leak lint is the automated check on that rule: Simplified-only characters in a `zh-Hant` UI fail, Traditional-only characters in a `zh-Hans` UI fail.
+Dawn 規則（Playbook §E）：app 所 render 的每個 string，均須**預先轉換一次，成為 UI 所選字體**（zht → `zh-Hant`，zhs → `zh-Hans`）；不可逐個畫面臨時轉換，亦不可有畫面忽略 UI locale。leak lint 即為此規則的自動檢查：`zh-Hant` UI 出現簡體專用字即 fail，`zh-Hans` UI 出現繁體專用字亦 fail。
 
 ```ts
 import { findScriptLeaks, formatScriptLeaks } from '@dawn-studio/zh-convert';
@@ -153,75 +155,75 @@ const leaks = await findScriptLeaks(renderedText, 'zh-Hant');
 if (leaks.length) throw new Error(formatScriptLeaks(leaks, 'home page'));
 ```
 
-CLI — files or live URLs; the UI script comes from `<html lang>` (`--script` to force it):
+CLI 可檢查檔案或線上 URL；UI 字體取自 `<html lang>`（可用 `--script` 強制指定）：
 
 ```bash
 npx zh-leak-lint https://example.app/ ./dist/index.html
 npx zh-leak-lint --script zh-Hans ./fixtures/zhs-strings.txt
 ```
 
-Exit 0 = clean, 1 = any leak or any unreadable input, 2 = usage. A page whose `<html lang>` names no script is reported `skip`, never `ok`.
+Exit 0 = 無問題，1 = 有任何 leak 或任何輸入無法讀取，2 = 用法錯誤。`<html lang>` 沒有指明字體的頁面會報告為 `skip`，絕不報 `ok`。
 
-- **Character level.** A leak is a character OpenCC's `STCharacters` (`TSCharacters` for zh-Hans) maps to a different form, minus `SHARED_HANZI` — characters that are normal in both scripts (里 公里, 台 台灣, 占 占卜, 凶 吉凶, 乾 乾坤). Kana/hangul lines are skipped (国 in Japanese is not a leak).
-- **Not never-throw.** It is a test tool: `findScriptLeaks` rejects if its tables cannot load — a gate must not pass blind.
-- **Endonym rule.** Text inside an element whose `lang` names the other script is exempt (a language picker's `<button lang="zh-Hans">简</button>` on a 繁 page). Mark endonyms with `lang`; nothing else is exempt.
-- **Residual t2s pass (0.8.1).** The default t2s converter now finishes with OpenCC's `TSCharacters` for variants tongwen's table lacks (牀 → 床, 峯 → 峰); targets outside the CJK basic block are never applied (Cantonese 嗰 stays).
-- **Fix route.** A false positive or a missed leak is fixed in this package (`SHARED_HANZI` or the converter corpus, with a test) — never a per-app table or a third-party converter.
+- **字元層級。** leak 是指被 OpenCC 的 `STCharacters`（zh-Hans 則為 `TSCharacters`）對應至另一字形的字元，但不包括 `SHARED_HANZI`，即兩種字體均屬正常的字（里 公里、台 台灣、占 占卜、凶 吉凶、乾 乾坤）。kana/hangul 行會略過（日文的 国 不是 leak）。
+- **並非 never-throw。** 它是測試工具：若 table 無法載入，`findScriptLeaks` 會 reject；gate 不可在看不見的情況下放行。
+- **Endonym 規則。** 若元素的 `lang` 指明另一種字體，其內文字可獲豁免（例如 繁 頁面上語言選單的 `<button lang="zh-Hans">简</button>`）。請以 `lang` 標示 endonym；除此之外概不豁免。
+- **殘餘 t2s pass（0.8.1）。** 預設 t2s converter 現時最後會以 OpenCC 的 `TSCharacters` 處理 tongwen table 所欠的異體字（牀 → 床，峯 → 峰）；目標字若在 CJK 基本區以外，絕不套用（粵語字 嗰 保持不變）。
+- **修正途徑。** false positive 或漏判的 leak，一律在本 package 內修正（`SHARED_HANZI` 或 converter corpus，並附測試），絕不在個別 app 自設 table，亦不改用第三方 converter。
 
-## Options
+## 選項
 
-Every setting is an option and every default is exported as a frozen object the
-code itself reads — read or spread it instead of copying literals:
+每項設定均為選項，每個預設值均匯出為 frozen object，code
+本身亦讀取同一 object；請直接讀取或展開，切勿抄寫 literal：
 
 ```ts
 import { DEFAULT_CONVERT_OPTIONS, lockScriptSync, type ConvertOptions } from '@dawn-studio/zh-convert';
 
-lockScriptSync('こんにちは世界', 'zh-Hant');                                  // → unchanged (default guard)
-lockScriptSync('简体', 'zh-Hant', { guard: () => true });                     // → '簡體' (allow all)
-lockScriptSync('混合著', 'zh-Hans', { normalizers: { zhe: false } });          // → engine output, 著 kept
+lockScriptSync('こんにちは世界', 'zh-Hant');                                  // → 不變（預設 guard）
+lockScriptSync('简体', 'zh-Hant', { guard: () => true });                     // → '簡體' （全部放行）
+lockScriptSync('混合著', 'zh-Hans', { normalizers: { zhe: false } });          // → 引擎原始輸出，保留 著
 await t2sConvertLines(['訊息'], { phraseCorrections: { 讯息: '信息' } });     // → ['信息']
 const opts: ConvertOptions = { ...DEFAULT_CONVERT_OPTIONS, includeBuiltinProtected: false };
 ```
 
-### ConvertOptions (defaults in `DEFAULT_CONVERT_OPTIONS`)
+### ConvertOptions（預設值見 `DEFAULT_CONVERT_OPTIONS`）
 
-`lockScriptSync`, `s2tConvertLines`, `t2sConvertLines`, `convertWithConfig(Sync)` and
-every file converter accept it. Both engines (tongwen and OpenCC) honour every key.
+`lockScriptSync`、`s2tConvertLines`、`t2sConvertLines`、`convertWithConfig(Sync)` 及
+所有檔案 converter 均接受此選項。兩個引擎（tongwen 及 OpenCC）均支援每個 key。
 
-| option | type | default | why |
+| 選項 | 類型 | 預設值 | 原因 |
 |---|---|---|---|
-| `guard` | `(text: string) => boolean` | `isChineseLine` | Rejected lines pass through untouched. The default is the kana/hangul-first classifier — right for mixed-language text; a pure-kanji Japanese line still converts, so override it for stricter screening. |
-| `protectedWords` | `readonly string[]` | `[]` | Extra words shielded from conversion in every direction, added to `PROTECTED_WORDS`. |
-| `includeBuiltinProtected` | `boolean` | `true` | Keep the built-in `PROTECTED_WORDS` (`占`, so divination 占卜/占卦 never becomes 佔). `false` protects only your `protectedWords` — for a corpus where 占 → 佔 is wanted. |
-| `phraseCorrections` | `Record<string, string>` | `{}` | Extra whole-phrase fixes `{ wrong: right }` applied to t2s output, merged over `T2S_PHRASE_CORRECTIONS` (same key → yours wins). For house terms tongwen gets wrong. |
-| `includeBuiltinPhraseCorrections` | `boolean` | `true` | Keep the built-in `T2S_PHRASE_CORRECTIONS` (显着→显著, 夥伴→伙伴, 计画→计划, 透过计划→通过计划). `false` applies only yours. |
-| `normalizers` | `{ zhe?: boolean; zhan?: boolean }` | `{ zhe: true, zhan: true }` | House normalizers after conversion. `zhe` (t2s): durative 著 → 着 outside 著名/顯著/… keep-compounds. `zhan` (s2t): stale 佔卜/佔卦 → 占, and 占有 → 佔有. Turn one off to get the raw engine output. |
-| `engine` | `'tongwen' \| 'opencc'` | `'tongwen'` | Conversion engine. `'opencc'` routes the async batch converters directly; `lockScriptSync` uses the warm OpenCC sync handle (cold → identity). |
-| `config` | `OpenCCConfigName` | `'s2t'` / `'t2s'` per entry point | OpenCC config name; only used when `engine: 'opencc'`. Not in the defaults object because it depends on direction. |
+| `guard` | `(text: string) => boolean` | `isChineseLine` | 被拒的行原樣通過。預設為先判 kana/hangul 的 classifier，適合多語混合文字；純 kanji 的日文行仍會被轉換，如需更嚴格篩選，請自行覆寫。 |
+| `protectedWords` | `readonly string[]` | `[]` | 額外受保護的詞，任何方向均不轉換，附加於 `PROTECTED_WORDS`。 |
+| `includeBuiltinProtected` | `boolean` | `true` | 保留內建的 `PROTECTED_WORDS`（`占`，使占卜用語 占卜/占卦 絕不變成 佔）。`false` 則只保護自訂的 `protectedWords`，適用於需要 占 → 佔 的 corpus。 |
+| `phraseCorrections` | `Record<string, string>` | `{}` | 額外的整詞修正 `{ wrong: right }`，套用於 t2s 輸出，並覆蓋合併至 `T2S_PHRASE_CORRECTIONS`（key 相同時以自訂者為準）。用於 tongwen 轉錯的自家用語。 |
+| `includeBuiltinPhraseCorrections` | `boolean` | `true` | 保留內建的 `T2S_PHRASE_CORRECTIONS`（显着→显著、夥伴→伙伴、计画→计划、透过计划→通过计划）。`false` 則只套用自訂修正。 |
+| `normalizers` | `{ zhe?: boolean; zhan?: boolean }` | `{ zhe: true, zhan: true }` | 轉換後的自家 normalizer。`zhe`（t2s）：持續貌 著 → 着，但 著名/顯著/… 等須保留的複合詞除外。`zhan`（s2t）：過時的 佔卜/佔卦 → 占，以及 占有 → 佔有。關閉其中一項，即可取得引擎原始輸出。 |
+| `engine` | `'tongwen' \| 'opencc'` | `'tongwen'` | 轉換引擎。`'opencc'` 會直接導向非同步批次 converter；`lockScriptSync` 則使用已 warm 的 OpenCC 同步 handle（cold → identity）。 |
+| `config` | `OpenCCConfigName` | 按 entry point 為 `'s2t'` / `'t2s'` | OpenCC config 名稱；只在 `engine: 'opencc'` 時使用。因取決於轉換方向，故不在預設值 object 之內。 |
 
-### FileConvertOptions (defaults in `DEFAULT_FILE_CONVERT_OPTIONS`)
+### FileConvertOptions（預設值見 `DEFAULT_FILE_CONVERT_OPTIONS`）
 
-Every `ConvertOptions` key, plus:
+包括所有 `ConvertOptions` key，另加：
 
-| option | type | default | why |
+| 選項 | 類型 | 預設值 | 原因 |
 |---|---|---|---|
-| `convertJsonKeys` | `boolean` | `false` | JSON only: also convert object keys. Off because keys are usually programmatic identifiers. |
+| `convertJsonKeys` | `boolean` | `false` | 只限 JSON：同時轉換 object key。預設關閉，因為 key 通常是程式用的 identifier。 |
 
-### detectLang(text, opts?) (defaults in `DEFAULT_DETECT_OPTIONS`)
+### detectLang(text, opts?)（預設值見 `DEFAULT_DETECT_OPTIONS`）
 
-| option | type | default | why |
+| 選項 | 類型 | 預設值 | 原因 |
 |---|---|---|---|
-| `ambiguous` | `'zh-Hant' \| 'zh-Hans'` | `'zh-Hant'` | Answer for Han text with both or neither script signal (e.g. 中文). Traditional by default (house display script); set `'zh-Hans'` for a Simplified-first corpus. A clear signal always wins. |
+| `ambiguous` | `'zh-Hant' \| 'zh-Hans'` | `'zh-Hant'` | 漢字文字同時帶有兩種字體訊號，或兩者皆無時（例如 中文）的答案。預設為繁體（自家顯示字體）；以簡體為主的 corpus 請設為 `'zh-Hans'`。訊號明確時，一律以訊號為準。 |
 
-Data tables are exported too: `PROTECTED_WORDS`, `T2S_PHRASE_CORRECTIONS`, `SHARED_HANZI`, `OPENCC_CONFIGS`.
+資料 table 亦有匯出：`PROTECTED_WORDS`、`T2S_PHRASE_CORRECTIONS`、`SHARED_HANZI`、`OPENCC_CONFIGS`。
 
-## Notes
+## 備註
 
-- Engines & attribution: the tongwen dictionaries are MIT (tongwen-core/tongwen-dict); the OpenCC dictionaries come from OpenCC data via opencc-js (opencc-js is MIT AND Apache-2.0; OpenCC data is Apache-2.0). This package itself is Apache-2.0.
-- s2t and t2s dicts are built **separately** — a t2s-only caller never downloads s2t's 148 KB phrase table.
-- Deep-imports `tongwen-core/esm/*` (not the top-level index): the index eval-time references the DOM global `NodeFilter` and throws where there is no DOM.
-- Known ceiling of the default guard: a Japanese line with **zero kana** (pure kanji) detects as Chinese and will be converted. Override `guard` if your corpus needs stricter screening.
+- 引擎及出處：tongwen 字典為 MIT（tongwen-core/tongwen-dict）；OpenCC 字典源自 OpenCC 資料，經 opencc-js 取得（opencc-js 為 MIT AND Apache-2.0；OpenCC 資料為 Apache-2.0）。本 package 本身為 Apache-2.0。
+- s2t 與 t2s 字典**分開** build：只用 t2s 的 caller 絕不會下載 s2t 的 148 KB 詞組 table。
+- Deep import `tongwen-core/esm/*`（而非頂層 index）：該 index 於 eval 時引用 DOM global `NodeFilter`，在沒有 DOM 的環境會 throw。
+- 預設 guard 的已知上限：**完全沒有 kana**（純 kanji）的日文行會被偵測為中文，並會被轉換。若 corpus 需要更嚴格的篩選，請覆寫 `guard`。
 
-## License
+## 授權
 
 Apache-2.0
