@@ -128,17 +128,13 @@ describe('subtitle + protected-word placeholders', () => {
 		expect(await s2tConvertLines(['头发和头'], { protectedWords: ['头', '头发'] })).toEqual(['头发和头']);
 	});
 
-	// SUSPECTED BUG (data loss, default options): protectAssLine and
-	// protectWords both write U+E000 <n> U+E001. On a line that also contains
-	// the built-in protected word 占, both use slot 0, so restoring 占 also
-	// overwrites the first {...} block: "{\fnX}占卜" → "占占卜".
-	it.fails('an ASS override block survives on a line that contains 占', async () => {
+	// Fixed in 0.10.0: both layers used slot 0, so "{\fnX}占卜" → "占占卜".
+	it('an ASS override block survives on a line that contains 占', async () => {
 		expect(await convertSubtitleText('{\\fn微软雅黑}占卜头发', 'ass', 'zh-Hant')).toBe('{\\fn微软雅黑}占卜頭髮');
 	});
 
-	// SUSPECTED BUG: protecting a digit rewrites the slot number inside an
-	// earlier placeholder, so 占 comes back as "0".
-	it.fails('a digit as a protected word does not corrupt other placeholders', async () => {
+	// Fixed in 0.10.0: a protected digit rewrote the slot number, so 占 came back as "0".
+	it('a digit as a protected word does not corrupt other placeholders', async () => {
 		expect(await s2tConvertLines(['占头发'], { protectedWords: ['0'] })).toEqual(['占頭髮']);
 	});
 });

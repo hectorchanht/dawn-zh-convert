@@ -46,6 +46,8 @@
 import { s2tConvertLines, t2sConvertLines } from './convert.js';
 import type { ConvertOptions, ZhScript } from './convert.js';
 import { DEFAULT_CONVERT_OPTIONS } from './options.js';
+import { protectMatches } from './protect.js';
+import type { ProtectedText } from './protect.js';
 
 /** File-conversion options: every ConvertOptions knob, plus file-only ones. */
 export interface FileConvertOptions extends ConvertOptions {
@@ -176,18 +178,7 @@ export async function convertPlainText(
 // NAMES — converting a Traditional font name inside one would break the
 // reference, so blocks are swapped for private-use placeholders first (the
 // house protect pattern) and restored after conversion.
-function protectAssLine(line: string): { text: string; restore: (s: string) => string } {
-	const blocks: string[] = [];
-	const text = line.replace(/\{[^}]*\}/g, (block) => {
-		blocks.push(block);
-		return `\uE000${blocks.length - 1}\uE001`;
-	});
-	return {
-		text,
-		restore: (s: string) =>
-			s.replace(/\uE000(\d+)\uE001/g, (m, i: string) => blocks[Number(i)] ?? m)
-	};
-}
+const protectAssLine = (line: string): ProtectedText => protectMatches(line, '\\{[^}]*\\}');
 
 /**
  * Convert subtitle content (srt/vtt/ass/ssa) to `target`. Cue timings and

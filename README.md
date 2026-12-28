@@ -215,6 +215,15 @@ const opts: ConvertOptions = { ...DEFAULT_CONVERT_OPTIONS, includeBuiltinProtect
 |---|---|---|---|
 | `ambiguous` | `'zh-Hant' \| 'zh-Hans'` | `'zh-Hant'` | 漢字文字同時帶有兩種字體訊號，或兩者皆無時（例如 中文）的答案。預設為繁體（自家顯示字體）；以簡體為主的 corpus 請設為 `'zh-Hans'`。訊號明確時，一律以訊號為準。 |
 
+### 受保護詞清單（block list）
+
+任何方向均不可轉換的詞，只存於本 package 的 `PROTECTED_WORDS`（`src/protect.ts`）。app 不得於轉換後自行修字，亦不得自設清單。
+新增一詞：加入該陣列，發新版本，再於 app 更新版本；`test/block-list.test.ts` 會自動以每個引擎、每個方向測試每一項。
+
+`findConversionHacks(source)`（0.10.0+）檢查 app 原始碼有否自行修字：`.replace('佔', '占')`、`{ 佔: '占' }`、
+`protectedWords: ['占']`、以 private-use 字元遮蓋文字。回傳 `[{ kind, line, text }]`，空陣列即無問題。
+由使用者輸入的 `protectedWords` 不受限制。
+
 資料 table 亦有匯出：`PROTECTED_WORDS`、`T2S_PHRASE_CORRECTIONS`、`SHARED_HANZI`、`OPENCC_CONFIGS`。
 
 ## 備註

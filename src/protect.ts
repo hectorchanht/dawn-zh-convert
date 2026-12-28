@@ -10,44 +10,53 @@
 // the exact same protection + 占-normalization as the tongwen path.
 
 /**
- * Words that must NEVER be altered by conversion, in ANY direction
- * (no locale change — the block is script-agnostic).
+ * THE block list: words that must NEVER be altered by conversion, in ANY
+ * direction (no locale change — the block is script-agnostic). It lives here
+ * and only here: an app that patches a word after conversion, or keeps its own
+ * list, fails the hack lint (./hack.ts). To protect a word, add it to this
+ * array; test/block-list.test.ts covers every entry by itself.
  *
  * Rationale: tongwen's s2t maps 占 → 佔, but divination vocabulary
  * (占卜/占卦/…) keeps 占 in Traditional. Blocking the single char covers
  * every compound, titles ("陳敬仲占") and verb use ("去占一卦").
  */
-export const PROTECTED_WORDS: readonly string[] = ['占'];
+export const PROTECTED_WORDS: readonly string[] = Object.freeze(['占']);
 
-// Placeholder wrap for protected words: PUA open/close + slot index. PUA chars
+// Placeholder wrap for protected text: PUA open/close + slot index. PUA chars
 // and digits are in no tongwen dict, so they survive both directions untouched.
-const PH_OPEN = '\uE000';
-const PH_CLOSE = '\uE001';
+const PLACEHOLDER = /\uE000(\d+)\uE001/g;
 
-export function protectWords(
-	text: string,
-	words: readonly string[]
-): { text: string; restore: (s: string) => string } {
-	const sorted = [...words].filter(Boolean).sort((a, b) => b.length - a.length);
-	let out = text;
-	const used: string[] = [];
-	for (const w of sorted) {
-		if (!out.includes(w)) continue;
-		const ph = `${PH_OPEN}${used.length}${PH_CLOSE}`;
-		used.push(w);
-		out = out.split(w).join(ph);
-	}
-	if (used.length === 0) return { text, restore: (s: string) => s };
-	return {
-		text: out,
-		restore: (s: string) => {
-			let r = s;
-			used.forEach((w, i) => {
-				r = r.split(`${PH_OPEN}${i}${PH_CLOSE}`).join(w);
-			});
-			return r;
-		}
-	};
+/** A protected line: `text` goes through the engine, `restore` puts the originals back. */
+export interface ProtectedText {
+	text: string;
+	restore: (s: string) => string;
+}
+
+/**
+ * Swap every match of `pattern` for a placeholder. Placeholders already in the
+ * text (an outer layer: ASS blocks around protected words) are left alone and
+ * new slots are numbered after them, so nested layers never restore each
+ * other's text. `pattern` must be global and must not match a placeholder.
+ */
+export function protectMatches(text: string, pattern: string): ProtectedText {
+	let base = 0;
+	for (const m of text.matchAll(PLACEHOLDER)) base = Math.max(base, Number(m[1]) + 1);
+	const originals: string[] = [];
+	// One pass, existing placeholders matched first: a protected digit can
+	// never rewrite a slot number.
+	const out = text.replace(new RegExp(`\uE000\\d+\uE001|${pattern}`, 'g'), (m) => {
+		if (m[0] === '\uE000') return m;
+		originals.push(m);
+		return `\uE000${base + originals.length - 1}\uE001`;
+	});
+	if (originals.length === 0) return { text, restore: (s) => s };
+	return { text: out, restore: (s) => s.replace(PLACEHOLDER, (m, i: string) => originals[Number(i) - base] ?? m) };
+}
+
+export function protectWords(text: string, words: readonly string[]): ProtectedText {
+	const present = words.filter((w) => w && text.includes(w)).sort((a, b) => b.length - a.length);
+	if (present.length === 0) return { text, restore: (s) => s };
+	return protectMatches(text, present.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));
 }
 
 /**

@@ -56,3 +56,7 @@ export {
 	SHARED_HANZI
 } from './leak.js';
 export type { ScriptLeak } from './leak.js';
+// Conversion-hack lint (0.10.0+): app source that patches Chinese script by
+// itself instead of using the block list. See ./hack.ts.
+export { findConversionHacks } from './hack.js';
+export type { ConversionHack, ConversionHackKind } from './hack.js';

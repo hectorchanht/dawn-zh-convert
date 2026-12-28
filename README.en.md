@@ -215,6 +215,16 @@ Every `ConvertOptions` key, plus:
 |---|---|---|---|
 | `ambiguous` | `'zh-Hant' \| 'zh-Hans'` | `'zh-Hant'` | Answer for Han text with both or neither script signal (e.g. 中文). Traditional by default (house display script); set `'zh-Hans'` for a Simplified-first corpus. A clear signal always wins. |
 
+### The block list
+
+Words that no conversion may change, in any direction, live only in `PROTECTED_WORDS` (`src/protect.ts`). An app must not
+patch text after conversion or keep its own list. To protect a word: add it to that array, release, bump the app's
+version. `test/block-list.test.ts` runs every entry through every engine and direction by itself.
+
+`findConversionHacks(source)` (0.10.0+) checks app source for such patches: `.replace('佔', '占')`, `{ 佔: '占' }`,
+`protectedWords: ['占']`, private-use characters that hide text. It returns `[{ kind, line, text }]`; empty = clean.
+`protectedWords` typed by a user are fine.
+
 Data tables are exported too: `PROTECTED_WORDS`, `T2S_PHRASE_CORRECTIONS`, `SHARED_HANZI`, `OPENCC_CONFIGS`.
 
 ## Notes
